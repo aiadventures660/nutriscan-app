@@ -51,6 +51,22 @@ export async function requireAuth(
     const sbUser = data.user;
     const supabaseUserId = sbUser.id;
 
+    // Server-Side Verification Enforcement: Reject unverified email/password accounts
+    const isGoogleAuth =
+      sbUser.app_metadata?.providers?.includes('google') ||
+      sbUser.app_metadata?.provider === 'google';
+
+    if (!isGoogleAuth && !sbUser.email_confirmed_at && sbUser.email) {
+      logger.warn(`Access rejected for unconfirmed email: ${sbUser.email} (${supabaseUserId})`);
+      res.status(403).json({
+        success: false,
+        error: 'Forbidden',
+        code: 'email_not_confirmed',
+        message: 'Please verify your email address before signing in. Check your inbox for the confirmation link.',
+      });
+      return;
+    }
+
     // 1. Direct lookup by supabase_user_id
     let profile = await db.getProfileBySupabaseId(supabaseUserId);
 

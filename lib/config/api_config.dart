@@ -64,7 +64,7 @@ class ApiConfig {
   // Can be configured via --dart-define=GOOGLE_WEB_CLIENT_ID=...
   static const String googleWebClientId = String.fromEnvironment(
     'GOOGLE_WEB_CLIENT_ID',
-    defaultValue: '',
+    defaultValue: '832615524845-o0v5ne9cpjo1ttcl5u3ffv78sfrm113p.apps.googleusercontent.com',
   );
 
   // Production Render URL default

@@ -136,7 +136,7 @@ class SupabaseAuthService {
     }
   }
 
-  /// Resend verification email OTP
+  /// Resend verification email OTP / confirmation link
   Future<void> resendOtp({
     required String email,
     required OtpType type,
@@ -150,6 +150,32 @@ class SupabaseAuthService {
       throw formatAuthException(e);
     } catch (e) {
       throw Exception('Failed to resend code: ${e.toString()}');
+    }
+  }
+
+  /// Resend Supabase signup confirmation email link
+  Future<void> resendSignupEmail(String email) async {
+    try {
+      await auth.resend(
+        email: email.trim(),
+        type: OtpType.signup,
+      );
+    } on AuthException catch (e) {
+      throw formatAuthException(e);
+    } catch (e) {
+      throw Exception('Failed to resend confirmation email: ${e.toString()}');
+    }
+  }
+
+  /// Refresh current session from Supabase to fetch updated user claims
+  Future<AuthResponse> refreshCurrentSession() async {
+    try {
+      final response = await auth.refreshSession();
+      return response;
+    } on AuthException catch (e) {
+      throw formatAuthException(e);
+    } catch (e) {
+      throw Exception('Failed to refresh session: ${e.toString()}');
     }
   }
 

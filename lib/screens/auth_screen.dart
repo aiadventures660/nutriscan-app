@@ -14,6 +14,7 @@ import '../services/api_client.dart';
 import '../widgets/animated_components.dart';
 import '../widgets/nutri_loading_indicator.dart';
 import 'enhanced_home_screen.dart';
+import 'verify_email_screen.dart';
 
 class AuthScreen extends StatefulWidget {
   final bool isRedirectAfterLogout;
@@ -171,14 +172,14 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
           msg.contains('email already in use')) {
         return 'This email is already registered! Switched to Sign In — please enter your password.';
       }
-      if (msg.contains('email not confirmed')) {
-        return 'Please confirm your email address. Check your inbox for the verification code.';
+      if (msg.contains('email not confirmed') || msg.contains('unconfirmed')) {
+        return 'Please verify your email address before signing in. Check your inbox for the confirmation link.';
       }
       if (msg.contains('otp expired') || msg.contains('token has expired')) {
-        return 'The verification code has expired. Please request a new code.';
+        return 'The verification link has expired. Please request a new confirmation email.';
       }
       if (msg.contains('invalid otp') || msg.contains('token is invalid')) {
-        return 'Invalid verification code. Please check and try again.';
+        return 'Invalid verification link. Please check and try again.';
       }
       if (msg.contains('rate limit')) {
         return 'Too many attempts. Please wait a moment before trying again.';
@@ -187,6 +188,9 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
     }
 
     final str = error.toString().replaceAll('Exception: ', '').trim();
+    if (str.toLowerCase().contains('email not confirmed')) {
+      return 'Please verify your email address before signing in. Check your inbox for the confirmation link.';
+    }
     if (str.contains('SocketException') || str.contains('Failed host lookup')) {
       return 'Network connection issue. Please check your internet connection.';
     }
@@ -265,35 +269,33 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
       _showError('Please enter your email address.');
       return;
     }
+    if (password.isEmpty) {
+      _showError('Please enter your password to sign in.');
+      return;
+    }
 
     setState(() => _isLoading = true);
     HapticFeedback.mediumImpact();
 
     try {
-      // 1. If password is provided, perform Supabase password login
-      if (password.isNotEmpty) {
-        final res = await SupabaseAuthService.instance.signInWithPassword(
-          email: email,
-          password: password,
-        );
-        if (res.session != null && res.user != null) {
-          await _handleAuthSuccess(res.user!, res.session!);
-          return;
-        } else {
-          _showError('Authentication succeeded but session could not be established.');
-          return;
-        }
-      }
-
-      // 2. If password is empty, use Supabase Passwordless Email OTP
-      await SupabaseAuthService.instance.signInWithOtp(email: email);
-      if (mounted) {
-        _showVerificationDialog(email: email, isSignIn: true);
+      final res = await SupabaseAuthService.instance.signInWithPassword(
+        email: email,
+        password: password,
+      );
+      if (res.session != null && res.user != null) {
+        await _handleAuthSuccess(res.user!, res.session!);
+        return;
+      } else {
+        _showError('Authentication succeeded but session could not be established.');
+        return;
       }
     } on AuthException catch (ae) {
       final msg = ae.message.toLowerCase();
-      if (msg.contains('invalid login credentials')) {
-        _showError('Incorrect password. Clear password to sign in via Email OTP, or tap Forgot Password.');
+      final code = ae.code?.toLowerCase() ?? '';
+      if (code == 'email_not_confirmed' || msg.contains('email not confirmed')) {
+        _showUnconfirmedEmailBanner(email);
+      } else if (msg.contains('invalid login credentials')) {
+        _showError('Incorrect password. Please verify your credentials or tap Forgot Password.');
       } else if (msg.contains('user not found') || msg.contains('not found')) {
         _showError('No account found for this email. Switched to Sign Up to create your account.');
         setState(() => _isSignUpMode = true);
@@ -349,20 +351,34 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
         name: name,
       );
 
-      // If Supabase confirms immediately without email confirmation:
-      if (res.session != null && res.user != null) {
+      // If Supabase confirms immediately without email confirmation (e.g. email confirm disabled):
+      if (res.session != null && res.user != null && res.user!.emailConfirmedAt != null) {
         await _handleAuthSuccess(res.user!, res.session!);
         return;
       }
 
-      // If email confirmation OTP is required:
+      // Navigate to Check Your Email confirmation link screen
       if (mounted) {
-        _showVerificationDialog(email: email, isSignIn: false);
+        Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => VerifyEmailScreen(
+              email: email,
+              onVerified: (user, session) {
+                _handleAuthSuccess(user, session);
+              },
+              onBackToLogin: () {
+                setState(() => _isSignUpMode = false);
+              },
+            ),
+          ),
+        );
       }
     } on AuthException catch (ae) {
       final msg = ae.message.toLowerCase();
-      if (msg.contains('already registered') ||
-          msg.contains('email already in use')) {
+      final code = ae.code?.toLowerCase() ?? '';
+      if (code == 'user_already_exists' ||
+          msg.contains('already registered') ||
+          msg.contains('already in use')) {
         _showError('This email is already registered! Switched to Sign In — please enter your password.');
         setState(() => _isSignUpMode = false);
       } else {
@@ -464,22 +480,29 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
   // Dialogs: Verification Code & Forgot Password
   // ===========================================================================
 
-  void _showVerificationDialog({
-    required String email,
-    required bool isSignIn,
-  }) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) => _EmailVerificationSheet(
-        isSignIn: isSignIn,
-        email: email,
-        onSuccess: (user, session) {
-          _handleAuthSuccess(user, session);
-        },
-      ),
-    );
+  void _showUnconfirmedEmailBanner(String email) {
+    HapticFeedback.heavyImpact();
+    setState(() {
+      _errorMessage =
+          'Please verify your email address before signing in. Check your inbox for the confirmation link.';
+      _isLoading = false;
+    });
+
+    if (mounted) {
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => VerifyEmailScreen(
+            email: email,
+            onVerified: (user, session) {
+              _handleAuthSuccess(user, session);
+            },
+            onBackToLogin: () {
+              setState(() => _isSignUpMode = false);
+            },
+          ),
+        ),
+      );
+    }
   }
 
   void _showForgotPasswordSheet() {
@@ -1386,430 +1409,3 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
   }
 }
 
-// =============================================================================
-// Email Verification Bottom Sheet with Resend Cooldown
-// =============================================================================
-
-class _EmailVerificationSheet extends StatefulWidget {
-  final bool isSignIn;
-  final String email;
-  final void Function(User user, Session session) onSuccess;
-
-  const _EmailVerificationSheet({
-    required this.isSignIn,
-    required this.email,
-    required this.onSuccess,
-  });
-
-  @override
-  State<_EmailVerificationSheet> createState() =>
-      _EmailVerificationSheetState();
-}
-
-class _EmailVerificationSheetState extends State<_EmailVerificationSheet> {
-  final TextEditingController _codeController = TextEditingController();
-  final FocusNode _codeFocus = FocusNode();
-  bool _isVerifying = false;
-  bool _isResending = false;
-  String? _dialogError;
-  String? _resendSuccess;
-  int _cooldownSeconds = 60;
-  Timer? _resendTimer;
-
-  @override
-  void initState() {
-    super.initState();
-    AuthScreen.isScreenActive = true;
-    _startCooldownTimer();
-  }
-
-  void _startCooldownTimer() {
-    _resendTimer?.cancel();
-    if (mounted) {
-      setState(() => _cooldownSeconds = 60);
-    } else {
-      _cooldownSeconds = 60;
-    }
-    _resendTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-      if (_cooldownSeconds > 1) {
-        setState(() => _cooldownSeconds--);
-      } else {
-        setState(() => _cooldownSeconds = 0);
-        timer.cancel();
-      }
-    });
-  }
-
-  @override
-  void dispose() {
-    _resendTimer?.cancel();
-    _codeFocus.dispose();
-    _codeController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _resendCode() async {
-    if (_isResending || _isVerifying || _cooldownSeconds > 0) return;
-
-    HapticFeedback.lightImpact();
-    setState(() {
-      _isResending = true;
-      _dialogError = null;
-      _resendSuccess = null;
-    });
-
-    try {
-      await SupabaseAuthService.instance.resendOtp(
-        email: widget.email,
-        type: widget.isSignIn ? OtpType.email : OtpType.signup,
-      );
-
-      if (mounted) {
-        setState(() {
-          _resendSuccess = 'A new verification code was sent to your email!';
-          _isResending = false;
-        });
-        _startCooldownTimer();
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _dialogError = _AuthScreenState.parseAuthError(e);
-          _isResending = false;
-        });
-      }
-    }
-  }
-
-  Future<void> _verifyCode() async {
-    final code = _codeController.text.trim();
-    if (code.isEmpty) {
-      setState(
-          () => _dialogError = 'Please enter the 6-digit verification code.');
-      return;
-    }
-
-    HapticFeedback.mediumImpact();
-    setState(() {
-      _isVerifying = true;
-      _dialogError = null;
-      _resendSuccess = null;
-    });
-
-    try {
-      final res = await SupabaseAuthService.instance.verifyOtp(
-        email: widget.email,
-        token: code,
-        type: widget.isSignIn ? OtpType.email : OtpType.signup,
-      );
-
-      if (res.user != null && res.session != null) {
-        if (!mounted) return;
-        Navigator.of(context).pop();
-        widget.onSuccess(res.user!, res.session!);
-      } else {
-        if (mounted) {
-          setState(() {
-            _dialogError = 'Invalid code. Please check and try again.';
-            _isVerifying = false;
-          });
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _dialogError = _AuthScreenState.parseAuthError(e);
-          _isVerifying = false;
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Theme(
-      data: AppTheme.lightTheme.copyWith(
-        scaffoldBackgroundColor: Colors.white,
-        canvasColor: Colors.white,
-        cardColor: Colors.white,
-        inputDecorationTheme: const InputDecorationTheme(
-          filled: false,
-          fillColor: Colors.transparent,
-          border: InputBorder.none,
-          enabledBorder: InputBorder.none,
-          focusedBorder: InputBorder.none,
-          disabledBorder: InputBorder.none,
-          errorBorder: InputBorder.none,
-          focusedErrorBorder: InputBorder.none,
-        ),
-      ),
-      child: Padding(
-        padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).viewInsets.bottom,
-        ),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 26),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius:
-                const BorderRadius.vertical(top: Radius.circular(32)),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.18),
-                blurRadius: 28,
-                offset: const Offset(0, -6),
-              ),
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 44,
-                height: 4.5,
-                decoration: BoxDecoration(
-                  color: Colors.grey.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(3),
-                ),
-              ),
-              const SizedBox(height: 22),
-              const Text(
-                'Verify Email',
-                style: TextStyle(
-                  color: Color(0xFF0F1A14),
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                widget.email.isNotEmpty
-                    ? 'Enter the 6-digit verification code sent to\n${widget.email}'
-                    : 'Enter the 6-digit verification code sent to your email.',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Color(0xFF64748B),
-                  fontSize: 13,
-                ),
-              ),
-              const SizedBox(height: 18),
-              if (_dialogError != null) ...[
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  margin: const EdgeInsets.only(bottom: 14),
-                  decoration: BoxDecoration(
-                    color: AppTheme.error.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.error_outline,
-                          color: AppTheme.error, size: 16),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _dialogError!,
-                          style: const TextStyle(
-                              color: AppTheme.error, fontSize: 12),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              if (_resendSuccess != null) ...[
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  margin: const EdgeInsets.only(bottom: 14),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF00B368).withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.check_circle_outline,
-                          color: Color(0xFF00B368), size: 16),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _resendSuccess!,
-                          style: const TextStyle(
-                            color: Color(0xFF00B368),
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-              Container(
-                height: 58,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF1F5F9),
-                  borderRadius: BorderRadius.circular(29),
-                  border: Border.all(
-                    color: const Color(0xFFE2E8F0),
-                    width: 1.2,
-                  ),
-                ),
-                child: Center(
-                  child: TextField(
-                    controller: _codeController,
-                    focusNode: _codeFocus,
-                    keyboardType: TextInputType.number,
-                    textAlign: TextAlign.center,
-                    maxLength: 6,
-                    style: const TextStyle(
-                      color: Color(0xFF0F1A14),
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 4.0,
-                    ),
-                    decoration: const InputDecoration(
-                      filled: false,
-                      fillColor: Colors.transparent,
-                      counterText: '',
-                      hintText: '• • • • • •',
-                      hintStyle: TextStyle(
-                        color: Color(0xFF94A3B8),
-                        letterSpacing: 4.0,
-                      ),
-                      prefixIcon: Icon(Icons.pin_outlined,
-                          color: Color(0xFF64748B), size: 20),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      disabledBorder: InputBorder.none,
-                      errorBorder: InputBorder.none,
-                      focusedErrorBorder: InputBorder.none,
-                      contentPadding:
-                          EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 22),
-              BouncingWidget(
-                onTap: _isVerifying ? () {} : _verifyCode,
-                child: Container(
-                  height: 60,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(30),
-                    gradient: const LinearGradient(
-                      colors: [
-                        Color(0xFF00E676),
-                        Color(0xFF00C853),
-                        Color(0xFF009624),
-                      ],
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF00C853).withValues(alpha: 0.38),
-                        blurRadius: 22,
-                        offset: const Offset(0, 8),
-                        spreadRadius: 1,
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const SizedBox(width: 50),
-                      Expanded(
-                        child: Center(
-                          child: _isVerifying
-                              ? const SizedBox(
-                                  width: 22,
-                                  height: 22,
-                                  child: CircularProgressIndicator(
-                                    color: Colors.white,
-                                    strokeWidth: 2.6,
-                                  ),
-                                )
-                              : const Text(
-                                  'Verify & Continue',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 16,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.3,
-                                  ),
-                                ),
-                        ),
-                      ),
-                      Container(
-                        width: 42,
-                        height: 42,
-                        margin: const EdgeInsets.only(right: 9),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.22),
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Center(
-                          child: Icon(Icons.arrow_forward_rounded,
-                              color: Colors.white, size: 20),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextButton(
-                onPressed: (_isVerifying || _isResending || _cooldownSeconds > 0)
-                    ? null
-                    : _resendCode,
-                child: _isResending
-                    ? const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Color(0xFF00B368),
-                            ),
-                          ),
-                          SizedBox(width: 8),
-                          Text(
-                            'Sending code...',
-                            style: TextStyle(
-                              color: Color(0xFF00B368),
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      )
-                    : Text(
-                        _cooldownSeconds > 0
-                            ? 'Resend code in ${_cooldownSeconds}s'
-                            : "Didn't receive code? Resend Code",
-                        style: TextStyle(
-                          color: _cooldownSeconds > 0
-                              ? const Color(0xFF94A3B8)
-                              : const Color(0xFF00B368),
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-              ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}

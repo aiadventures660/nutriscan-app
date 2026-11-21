@@ -62,13 +62,13 @@ async function runSupabaseAuthTests() {
 
     // 5. Strict Historical Record Isolation
     console.log('Test 5: Historical unmapped profiles are completely isolated');
-    const unmappedSbId = 'sb_unmapped_' + Date.now();
+    const unmappedSbId = randomUUID();
     const isolatedResult = await db.getProfileBySupabaseId(unmappedSbId);
     assert.strictEqual(isolatedResult, null, 'Unmapped Supabase ID must NEVER resolve to existing historical records');
     console.log('  ✓ Strict multi-tenant isolation from historical data verified');
 
     console.log('\n======================================================');
-    console.log('ALL 5 SUPABASE AUTHENTICATION TESTS PASSED!');
+    console.log('ALL SUPABASE AUTHENTICATION TESTS PASSED!');
     console.log('======================================================\n');
   } finally {
     server.close();
