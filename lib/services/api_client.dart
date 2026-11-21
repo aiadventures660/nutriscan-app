@@ -44,7 +44,8 @@ class ApiClient {
   void setSessionToken(String? token) {
     _sessionToken = token;
     if (kDebugMode) {
-      debugPrint('🔑 ApiClient: Session token updated (length: ${token?.length ?? 0})');
+      debugPrint(
+          '🔑 ApiClient: Session token updated (length: ${token?.length ?? 0})');
     }
     SharedPreferences.getInstance().then((prefs) {
       if (token != null && token.isNotEmpty) {
@@ -73,8 +74,7 @@ class ApiClient {
     return {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
-      if (token != null && token.isNotEmpty)
-        'Authorization': 'Bearer $token',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
     };
   }
 
@@ -103,7 +103,8 @@ class ApiClient {
     return _put('/profile', data);
   }
 
-  Future<Map<String, dynamic>?> syncOnboardingProfile(Map<String, dynamic> data) async {
+  Future<Map<String, dynamic>?> syncOnboardingProfile(
+      Map<String, dynamic> data) async {
     return _post('/profile/sync', data);
   }
 
@@ -111,7 +112,8 @@ class ApiClient {
     return _get('/profile/preferences');
   }
 
-  Future<Map<String, dynamic>?> updatePreferences(Map<String, dynamic> data) async {
+  Future<Map<String, dynamic>?> updatePreferences(
+      Map<String, dynamic> data) async {
     return _put('/profile/preferences', data);
   }
 
@@ -131,20 +133,25 @@ class ApiClient {
       if (mealType != null) 'mealType': mealType,
       if (search != null && search.isNotEmpty) 'search': search,
     };
-    final uri = Uri.parse('$_baseUrl/meals').replace(queryParameters: queryParams);
+    final uri =
+        Uri.parse('$_baseUrl/meals').replace(queryParameters: queryParams);
     final res = await _getUri(uri);
-    return res != null && res['data'] is List ? res['data'] as List<dynamic> : null;
+    return res != null && res['data'] is List
+        ? res['data'] as List<dynamic>
+        : null;
   }
 
   Future<Map<String, dynamic>?> getMealById(String id) async {
     return _get('/meals/$id');
   }
 
-  Future<Map<String, dynamic>?> createMeal(Map<String, dynamic> mealData) async {
+  Future<Map<String, dynamic>?> createMeal(
+      Map<String, dynamic> mealData) async {
     return _post('/meals', mealData);
   }
 
-  Future<Map<String, dynamic>?> updateMeal(String id, Map<String, dynamic> mealData) async {
+  Future<Map<String, dynamic>?> updateMeal(
+      String id, Map<String, dynamic> mealData) async {
     return _put('/meals/$id', mealData);
   }
 
@@ -152,7 +159,9 @@ class ApiClient {
     try {
       final headers = await _ensureHeaders();
       final uri = Uri.parse('$_baseUrl/meals/$id');
-      final response = await http.delete(uri, headers: headers).timeout(const Duration(seconds: 10));
+      final response = await http
+          .delete(uri, headers: headers)
+          .timeout(const Duration(seconds: 10));
       return response.statusCode == 200;
     } catch (e) {
       debugPrint('ApiClient deleteMeal error: $e');
@@ -170,7 +179,9 @@ class ApiClient {
 
   Future<List<dynamic>?> getWeeklySummary(String endDateStr) async {
     final res = await _get('/dashboard/weekly?endDate=$endDateStr');
-    return res != null && res['data'] is List ? res['data'] as List<dynamic> : null;
+    return res != null && res['data'] is List
+        ? res['data'] as List<dynamic>
+        : null;
   }
 
   Future<Map<String, dynamic>?> logHydration(int amountMl) async {
@@ -213,7 +224,8 @@ class ApiClient {
         ),
       );
 
-      final streamedResponse = await request.send().timeout(const Duration(seconds: 25));
+      final streamedResponse =
+          await request.send().timeout(const Duration(seconds: 25));
       final response = await http.Response.fromStream(streamedResponse);
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -225,13 +237,15 @@ class ApiClient {
           'Your session has expired or authentication is required. Please sign in to use AI Food Scanning.',
         );
       } else {
-        debugPrint('ApiClient analyzeFoodImage error: ${response.statusCode} - ${response.body}');
+        debugPrint(
+            'ApiClient analyzeFoodImage error: ${response.statusCode} - ${response.body}');
         String? serverMsg;
         try {
           final errBody = json.decode(response.body);
           serverMsg = errBody['message'] ?? errBody['error'];
         } catch (_) {}
-        throw Exception(serverMsg ?? 'Backend analysis failed (status ${response.statusCode})');
+        throw Exception(serverMsg ??
+            'Backend analysis failed (status ${response.statusCode})');
       }
     } on AuthRequiredException {
       rethrow;
@@ -257,7 +271,9 @@ class ApiClient {
     try {
       final headers = await _ensureHeaders();
       final uri = Uri.parse('$_baseUrl/user/account');
-      final response = await http.delete(uri, headers: headers).timeout(const Duration(seconds: 15));
+      final response = await http
+          .delete(uri, headers: headers)
+          .timeout(const Duration(seconds: 15));
       return response.statusCode == 200;
     } catch (e) {
       debugPrint('ApiClient deleteAccount error: $e');
@@ -277,11 +293,14 @@ class ApiClient {
   Future<Map<String, dynamic>?> _getUri(Uri uri) async {
     try {
       final headers = await _ensureHeaders();
-      final response = await http.get(uri, headers: headers).timeout(const Duration(seconds: 10));
+      final response = await http
+          .get(uri, headers: headers)
+          .timeout(const Duration(seconds: 10));
       if (response.statusCode >= 200 && response.statusCode < 300) {
         return json.decode(response.body) as Map<String, dynamic>;
       } else {
-        debugPrint('ApiClient GET ${uri.path} error: ${response.statusCode} - ${response.body}');
+        debugPrint(
+            'ApiClient GET ${uri.path} error: ${response.statusCode} - ${response.body}');
         return null;
       }
     } catch (e) {
@@ -290,7 +309,8 @@ class ApiClient {
     }
   }
 
-  Future<Map<String, dynamic>?> _post(String path, Map<String, dynamic> body) async {
+  Future<Map<String, dynamic>?> _post(
+      String path, Map<String, dynamic> body) async {
     try {
       final headers = await _ensureHeaders();
       final uri = Uri.parse('$_baseUrl$path');
@@ -300,7 +320,8 @@ class ApiClient {
       if (response.statusCode >= 200 && response.statusCode < 300) {
         return json.decode(response.body) as Map<String, dynamic>;
       } else {
-        debugPrint('ApiClient POST $path error: ${response.statusCode} - ${response.body}');
+        debugPrint(
+            'ApiClient POST $path error: ${response.statusCode} - ${response.body}');
         return null;
       }
     } catch (e) {
@@ -309,7 +330,8 @@ class ApiClient {
     }
   }
 
-  Future<Map<String, dynamic>?> _put(String path, Map<String, dynamic> body) async {
+  Future<Map<String, dynamic>?> _put(
+      String path, Map<String, dynamic> body) async {
     try {
       final headers = await _ensureHeaders();
       final uri = Uri.parse('$_baseUrl$path');
@@ -319,7 +341,8 @@ class ApiClient {
       if (response.statusCode >= 200 && response.statusCode < 300) {
         return json.decode(response.body) as Map<String, dynamic>;
       } else {
-        debugPrint('ApiClient PUT $path error: ${response.statusCode} - ${response.body}');
+        debugPrint(
+            'ApiClient PUT $path error: ${response.statusCode} - ${response.body}');
         return null;
       }
     } catch (e) {
@@ -328,4 +351,3 @@ class ApiClient {
     }
   }
 }
-

@@ -154,8 +154,13 @@ async function runPreDeploymentVerification() {
   assert.ok(migration003Sql.includes('ON public.user_preferences'), 'Must include RLS for preferences');
   assert.ok(migration003Sql.includes('ON public.hydration_logs'), 'Must include RLS for hydration');
   assert.ok(migration003Sql.includes('ON public.favorite_meals'), 'Must include RLS for favorites');
-  assert.ok(migration003Sql.includes('Authenticated users access food-images'), 'Must configure storage RLS');
-  console.log('  ✓ Migration 003 fresh setup DDL, clerk_user_id nullability, and RLS policies verified');
+  assert.ok(migration003Sql.includes('public.get_auth_profile_id()'), 'Must resolve auth.uid() to internal profile UUID');
+  assert.ok(migration003Sql.includes('UPDATE storage.buckets SET public = false'), 'Must enforce private bucket setting');
+  assert.ok(migration003Sql.includes('Users can view own food images'), 'Must configure per-user storage SELECT policy');
+  assert.ok(migration003Sql.includes('Users can upload own food images'), 'Must configure per-user storage INSERT policy');
+  assert.ok(migration003Sql.includes('Users can delete own food images'), 'Must configure per-user storage DELETE policy');
+  assert.ok(migration003Sql.includes('Users can view own avatar'), 'Must configure per-user avatar policy');
+  console.log('  ✓ Migration 003 fresh setup DDL, clerk_user_id nullability, RLS, and per-user storage security verified');
 
   console.log('\n======================================================');
   console.log('ALL PRE-DEPLOYMENT RIGOROUS VERIFICATION CHECKS PASSED!');
