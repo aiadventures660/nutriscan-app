@@ -27,7 +27,8 @@ AS $$
   SELECT id FROM public.profiles WHERE supabase_user_id = auth.uid() LIMIT 1;
 $$;
 
--- Grant execution to authenticated users
+-- Revoke execution from PUBLIC (anon) and grant strictly to authenticated and service_role
+REVOKE EXECUTE ON FUNCTION public.get_auth_profile_id() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.get_auth_profile_id() TO authenticated, service_role;
 
 -- 4. Enable Row Level Security across all user data tables

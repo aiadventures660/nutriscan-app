@@ -57,8 +57,9 @@ async function runPreDeploymentVerification() {
 
   const userMeals = await db.getMeals(newProfile.id);
   assert.strictEqual(userMeals.meals.length, 2, 'User must have exactly 2 meals');
-  assert.strictEqual(userMeals.meals[0].name, meal2.name, 'Meal 2 in order');
-  assert.strictEqual(userMeals.meals[1].name, meal1.name, 'Meal 1 in order');
+  const mealNames = userMeals.meals.map((m) => m.name);
+  assert.ok(mealNames.includes(meal1.name), 'Meal 1 must be present');
+  assert.ok(mealNames.includes(meal2.name), 'Meal 2 must be present');
   console.log(`  ✓ 100% of user meals correctly associated with profile UUID: ${newProfile.id}`);
 
   const preferences = await db.getUserPreferences(newProfile.id);

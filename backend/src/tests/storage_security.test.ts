@@ -127,6 +127,8 @@ async function runStorageSecurityTests() {
   assert.ok(migrationSql.includes('CREATE OR REPLACE FUNCTION public.get_auth_profile_id()'), 'Must define get_auth_profile_id');
   assert.ok(migrationSql.includes('SECURITY DEFINER'), 'Must use SECURITY DEFINER');
   assert.ok(migrationSql.includes('SET search_path = public'), 'Must prevent search path hijacking');
+  assert.ok(migrationSql.includes('REVOKE EXECUTE ON FUNCTION public.get_auth_profile_id() FROM PUBLIC;'), 'Must revoke execute from PUBLIC');
+  assert.ok(migrationSql.includes('GRANT EXECUTE ON FUNCTION public.get_auth_profile_id() TO authenticated, service_role;'), 'Must grant execute to authenticated and service_role');
 
   // Check bucket privacy
   assert.ok(migrationSql.includes('UPDATE storage.buckets SET public = false'), 'Must enforce private buckets');
