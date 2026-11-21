@@ -80,12 +80,21 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
 
+            <!-- Intent filter for Supabase Auth Deep Linking (Email verification & Password reset) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.nutriscanpro.ai" android:host="auth-callback" />
+            </intent-filter>
+
             <!-- Intent filters for OAuth deep linking (Supabase OAuth callback & NutriScan deep links) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="io.supabase.nutriscan" android:host="login-callback" />
+                <data android:scheme="io.supabase.nutriscan" android:host="reset-callback" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

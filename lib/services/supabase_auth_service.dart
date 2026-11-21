@@ -85,11 +85,13 @@ class SupabaseAuthService {
     required String email,
     required String password,
     String? name,
+    String? emailRedirectTo,
   }) async {
     try {
       final response = await auth.signUp(
         email: email.trim(),
         password: password,
+        emailRedirectTo: emailRedirectTo ?? 'com.nutriscanpro.ai://auth-callback',
         data: name != null && name.trim().isNotEmpty
             ? {'full_name': name.trim(), 'name': name.trim()}
             : null,
@@ -154,11 +156,12 @@ class SupabaseAuthService {
   }
 
   /// Resend Supabase signup confirmation email link
-  Future<void> resendSignupEmail(String email) async {
+  Future<void> resendSignupEmail(String email, {String? emailRedirectTo}) async {
     try {
       await auth.resend(
         email: email.trim(),
         type: OtpType.signup,
+        emailRedirectTo: emailRedirectTo ?? 'com.nutriscanpro.ai://auth-callback',
       );
     } on AuthException catch (e) {
       throw formatAuthException(e);
@@ -179,11 +182,12 @@ class SupabaseAuthService {
     }
   }
 
-  /// Send Password Reset Email OTP
-  Future<void> resetPasswordForEmail(String email) async {
+  /// Send Password Reset Email Link
+  Future<void> resetPasswordForEmail(String email, {String? redirectTo}) async {
     try {
       await auth.resetPasswordForEmail(
         email.trim(),
+        redirectTo: redirectTo ?? 'com.nutriscanpro.ai://auth-callback',
       );
     } on AuthException catch (e) {
       throw formatAuthException(e);

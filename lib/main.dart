@@ -11,8 +11,13 @@ import 'services/supabase_auth_service.dart';
 import 'screens/enhanced_home_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/user_setup_screen.dart';
+import 'package:app_links/app_links.dart';
 import 'screens/auth_screen.dart';
+import 'screens/reset_password_screen.dart';
+import 'screens/verify_email_screen.dart';
 import 'widgets/nutri_loading_indicator.dart';
+
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
 void main() async {
   // Ensure Flutter engine bindings are initialized
@@ -79,6 +84,7 @@ class NutriScanApp extends StatelessWidget {
           AppTheme.setDarkMode(themeMode == ThemeMode.dark);
 
           return MaterialApp(
+            navigatorKey: appNavigatorKey,
             title: 'NutriScan Pro',
             theme: AppTheme.lightTheme,
             darkTheme: AppTheme.darkTheme,
@@ -117,21 +123,100 @@ class AuthGate extends StatefulWidget {
 class _AuthGateState extends State<AuthGate> {
   String? _syncedAuthId;
   StreamSubscription<AuthState>? _authSub;
+  AppLinks? _appLinks;
+  StreamSubscription<Uri>? _linkSub;
 
   @override
   void initState() {
     super.initState();
+    _initDeepLinks();
+
     // Reactively listen to Supabase authentication state transitions
     _authSub = SupabaseAuthService.instance.authStateChanges.listen((data) {
-      if (mounted) {
+      if (data.event == AuthChangeEvent.passwordRecovery) {
+        appNavigatorKey.currentState?.push(
+          MaterialPageRoute(
+            builder: (_) => const UpdatePasswordScreen(),
+          ),
+        );
+      } else if (mounted) {
         setState(() {});
       }
     });
   }
 
+  void _initDeepLinks() {
+    try {
+      _appLinks = AppLinks();
+      _linkSub = _appLinks!.uriLinkStream.listen((uri) {
+        _handleIncomingUri(uri);
+      }, onError: (err) {
+        debugPrint('⚠️ Deep link error: $err');
+      });
+    } catch (e) {
+      debugPrint('⚠️ AppLinks init notice: $e');
+    }
+  }
+
+  void _handleIncomingUri(Uri uri) {
+    final uriStr = uri.toString();
+    final fragment = uri.fragment;
+    final queryParams = uri.queryParameters;
+
+    // Check for error parameters in query or fragment (e.g. otp_expired, access_denied)
+    final bool hasError = queryParams.containsKey('error') || fragment.contains('error=');
+    if (hasError) {
+      String desc = queryParams['error_description'] ?? 'This link is invalid or has expired.';
+      if (fragment.contains('error_description=')) {
+        final match = RegExp(r'error_description=([^&]+)').firstMatch(fragment);
+        if (match != null) {
+          desc = Uri.decodeComponent(match.group(1)!);
+        }
+      }
+      _showDeepLinkError(desc);
+      return;
+    }
+
+    // Password recovery deep link
+    if (uriStr.contains('type=recovery') || fragment.contains('type=recovery')) {
+      appNavigatorKey.currentState?.push(
+        MaterialPageRoute(
+          builder: (_) => const UpdatePasswordScreen(),
+        ),
+      );
+      return;
+    }
+
+    // Email signup confirmation deep link
+    if (uriStr.contains('type=signup') || uriStr.contains('type=email_change') || fragment.contains('type=signup')) {
+      appNavigatorKey.currentState?.push(
+        MaterialPageRoute(
+          builder: (_) => EmailVerifiedSuccessScreen(
+            email: SupabaseAuthService.instance.currentUser?.email,
+          ),
+        ),
+      );
+      return;
+    }
+  }
+
+  void _showDeepLinkError(String message) {
+    final context = appNavigatorKey.currentContext;
+    if (context != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: AppTheme.error,
+          duration: const Duration(seconds: 5),
+        ),
+      );
+    }
+  }
+
   @override
   void dispose() {
     _authSub?.cancel();
+    _linkSub?.cancel();
     super.dispose();
   }
 

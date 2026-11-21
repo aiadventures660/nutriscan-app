@@ -45,6 +45,7 @@ dependencies:
   http_parser: ^4.0.2
   google_sign_in: ^6.2.2
   supabase_flutter: ^2.18.3
+  app_links: ^6.4.1
 
 dev_dependencies:
   flutter_test:

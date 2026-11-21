@@ -15,6 +15,7 @@ import '../widgets/animated_components.dart';
 import '../widgets/nutri_loading_indicator.dart';
 import 'enhanced_home_screen.dart';
 import 'verify_email_screen.dart';
+import 'reset_password_screen.dart';
 
 class AuthScreen extends StatefulWidget {
   final bool isRedirectAfterLogout;
@@ -349,6 +350,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
         email: email,
         password: password,
         name: name,
+        emailRedirectTo: 'com.nutriscanpro.ai://auth-callback',
       );
 
       // If Supabase confirms immediately without email confirmation (e.g. email confirm disabled):
@@ -505,216 +507,11 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
     }
   }
 
-  void _showForgotPasswordSheet() {
-    final resetEmailController =
-        TextEditingController(text: _emailController.text.trim());
-    final codeController = TextEditingController();
-    final newPasswordController = TextEditingController();
-    bool codeSent = false;
-    bool isResetting = false;
-    String? resetError;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) => Theme(
-        data: AppTheme.lightTheme.copyWith(
-          scaffoldBackgroundColor: Colors.white,
-          canvasColor: Colors.white,
-          cardColor: Colors.white,
-          inputDecorationTheme: const InputDecorationTheme(
-            filled: false,
-            fillColor: Colors.transparent,
-            border: InputBorder.none,
-            enabledBorder: InputBorder.none,
-            focusedBorder: InputBorder.none,
-          ),
-        ),
-        child: StatefulBuilder(
-          builder: (context, setSheetState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                bottom: MediaQuery.of(sheetContext).viewInsets.bottom,
-              ),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 24, vertical: 26),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius:
-                      const BorderRadius.vertical(top: Radius.circular(32)),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.18),
-                      blurRadius: 28,
-                      offset: const Offset(0, -6),
-                    ),
-                  ],
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 44,
-                      height: 4.5,
-                      decoration: BoxDecoration(
-                        color: Colors.grey.withValues(alpha: 0.3),
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    Text(
-                      codeSent ? 'Enter New Password' : 'Reset Password',
-                      style: const TextStyle(
-                        color: Color(0xFF0F1A14),
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      codeSent
-                          ? 'Enter the 6-digit code sent to your email and your new password.'
-                          : 'Enter your email to receive a password reset code.',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Color(0xFF64748B),
-                        fontSize: 13,
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    if (resetError != null) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 10),
-                        margin: const EdgeInsets.only(bottom: 16),
-                        decoration: BoxDecoration(
-                          color: AppTheme.error.withValues(alpha: 0.1),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Text(
-                          resetError!,
-                          style: const TextStyle(
-                              color: AppTheme.error, fontSize: 12),
-                        ),
-                      ),
-                    ],
-                    if (!codeSent) ...[
-                      _buildPillTextField(
-                        controller: resetEmailController,
-                        hintText: 'Enter your email address',
-                        icon: Icons.mail_outline_rounded,
-                        keyboardType: TextInputType.emailAddress,
-                      ),
-                      const SizedBox(height: 22),
-                      _buildGradientActionButton(
-                        title: 'Send Reset Code',
-                        isLoading: isResetting,
-                        onTap: () async {
-                          final email = resetEmailController.text.trim();
-                          if (email.isEmpty) return;
-
-                          setSheetState(() {
-                            isResetting = true;
-                            resetError = null;
-                          });
-
-                          try {
-                            await SupabaseAuthService.instance
-                                .resetPasswordForEmail(email);
-                            setSheetState(() {
-                              codeSent = true;
-                              isResetting = false;
-                            });
-                          } catch (e) {
-                            setSheetState(() {
-                              resetError = parseAuthError(e);
-                              isResetting = false;
-                            });
-                          }
-                        },
-                      ),
-                    ] else ...[
-                      _buildPillTextField(
-                        controller: codeController,
-                        hintText: '6-digit reset code',
-                        icon: Icons.pin_outlined,
-                        keyboardType: TextInputType.number,
-                      ),
-                      const SizedBox(height: 14),
-                      _buildPillTextField(
-                        controller: newPasswordController,
-                        hintText: 'New password (min. 8 characters)',
-                        icon: Icons.lock_outline_rounded,
-                        isPassword: true,
-                        obscureText: true,
-                      ),
-                      const SizedBox(height: 22),
-                      _buildGradientActionButton(
-                        title: 'Update Password',
-                        isLoading: isResetting,
-                        onTap: () async {
-                          final code = codeController.text.trim();
-                          final newPassword = newPasswordController.text;
-                          final email = resetEmailController.text.trim();
-                          if (code.isEmpty || newPassword.isEmpty) return;
-                          if (newPassword.length < 8) {
-                            setSheetState(() {
-                              resetError =
-                                  'Password must be at least 8 characters long.';
-                            });
-                            return;
-                          }
-
-                          setSheetState(() {
-                            isResetting = true;
-                            resetError = null;
-                          });
-
-                          try {
-                            final verifyRes = await SupabaseAuthService.instance
-                                .verifyOtp(
-                              email: email,
-                              token: code,
-                              type: OtpType.recovery,
-                            );
-
-                            if (verifyRes.session != null) {
-                              await SupabaseAuthService.instance
-                                  .updatePassword(newPassword);
-                              if (sheetContext.mounted) {
-                                Navigator.pop(sheetContext);
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                        'Password updated successfully! Please sign in with your new password.'),
-                                    backgroundColor: Color(0xFF00B368),
-                                  ),
-                                );
-                              }
-                            } else {
-                              setSheetState(() {
-                                resetError =
-                                    'Failed to verify recovery code. Please check and try again.';
-                                isResetting = false;
-                              });
-                            }
-                          } catch (e) {
-                            setSheetState(() {
-                              resetError = parseAuthError(e);
-                              isResetting = false;
-                            });
-                          }
-                        },
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                  ],
-                ),
-              ),
-            );
-          },
+  void _openForgotPasswordScreen() {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ForgotPasswordScreen(
+          initialEmail: _emailController.text.trim(),
         ),
       ),
     );
@@ -959,7 +756,7 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
                                   GestureDetector(
                                     onTap: () {
                                       HapticFeedback.lightImpact();
-                                      _showForgotPasswordSheet();
+                                      _openForgotPasswordScreen();
                                     },
                                     child: const Text(
                                       'Forgot Password?',

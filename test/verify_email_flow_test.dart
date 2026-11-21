@@ -74,5 +74,27 @@ void main() {
       final parsed = AuthScreen.parseAuthError(unconfirmedError);
       expect(parsed, contains('Please verify your email address before signing in'));
     });
+
+    testWidgets('EmailVerifiedSuccessScreen renders checkmark, email badge, and continue button', (tester) async {
+      bool continueTapped = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: EmailVerifiedSuccessScreen(
+            email: 'verified.user@nutriscan.ai',
+            onContinue: () {
+              continueTapped = true;
+            },
+          ),
+        ),
+      );
+
+      expect(find.text('Email Verified Successfully!'), findsOneWidget);
+      expect(find.text('verified.user@nutriscan.ai'), findsOneWidget);
+      expect(find.text('Continue to NutriScan'), findsOneWidget);
+
+      await tester.tap(find.text('Continue to NutriScan'));
+      await tester.pump();
+      expect(continueTapped, isTrue);
+    });
   });
 }
