@@ -11,8 +11,6 @@ class StorageService {
   static const String _profileSetupKey = 'has_completed_profile_setup';
   static const String _authUserIdKey = 'auth_user_id';
   static const String _authSessionKey = 'auth_is_authenticated';
-  static const String _clerkUserIdKey = 'clerk_user_id';
-  static const String _clerkAuthSessionKey = 'clerk_is_authenticated';
   static const String _rememberMeKey = 'auth_remember_me';
   static const String _rememberedEmailKey = 'auth_remembered_email';
 
@@ -232,44 +230,33 @@ class StorageService {
   // Auth User ID & Session
   Future<String?> getAuthUserId() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_authUserIdKey) ?? prefs.getString(_clerkUserIdKey);
+    return prefs.getString(_authUserIdKey);
   }
 
   Future<void> setAuthUserId(String? id) async {
     final prefs = await SharedPreferences.getInstance();
     if (id != null) {
       await prefs.setString(_authUserIdKey, id);
-      await prefs.setString(_clerkUserIdKey, id);
     } else {
       await prefs.remove(_authUserIdKey);
-      await prefs.remove(_clerkUserIdKey);
     }
   }
 
   Future<bool> isAuthAuthenticated() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_authSessionKey) ?? prefs.getBool(_clerkAuthSessionKey) ?? false;
+    return prefs.getBool(_authSessionKey) ?? false;
   }
 
   Future<void> setAuthAuthenticated(bool auth) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_authSessionKey, auth);
-    await prefs.setBool(_clerkAuthSessionKey, auth);
   }
-
-  // Backward compatibility methods
-  Future<String?> getClerkUserId() => getAuthUserId();
-  Future<void> setClerkUserId(String? id) => setAuthUserId(id);
-  Future<bool> isClerkAuthenticated() => isAuthAuthenticated();
-  Future<void> setClerkAuthenticated(bool auth) => setAuthAuthenticated(auth);
 
   // Clear Session on Logout (preserves user profile, targets, and meal history)
   Future<void> clearAuthSession() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_authSessionKey);
     await prefs.remove(_authUserIdKey);
-    await prefs.remove(_clerkAuthSessionKey);
-    await prefs.remove(_clerkUserIdKey);
   }
 
   // Remember Me & Saved Email

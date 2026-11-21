@@ -13,7 +13,6 @@ import {
 // In-memory store used when Supabase is not configured or fails over during local dev
 class InMemoryStore {
   profiles = new Map<string, UserProfile>(); // id -> profile
-  profilesByClerkId = new Map<string, string>(); // clerkUserId -> id
   profilesBySupabaseId = new Map<string, string>(); // supabaseUserId -> id
   profilesByEmail = new Map<string, string>(); // normalized email -> id
   preferences = new Map<string, UserPreferencesData>(); // userId -> prefs
@@ -25,33 +24,6 @@ class InMemoryStore {
 const memStore = new InMemoryStore();
 
 export class DatabaseService {
-  /**
-   * Fetch profile by verified Clerk user ID
-   */
-  async getProfileByClerkId(clerkUserId: string): Promise<UserProfile | null> {
-    if (isSupabaseConfigured()) {
-      try {
-        const { data, error } = await getSupabase()
-          .from('profiles')
-          .select('*')
-          .eq('clerk_user_id', clerkUserId)
-          .maybeSingle();
-
-        if (error) {
-          logger.warn('Supabase getProfileByClerkId error, falling back to memory store', { error });
-        } else if (data) {
-          return this.mapSupabaseProfile(data);
-        }
-      } catch (err) {
-        logger.warn('Supabase query failed, falling back to memory store', { err });
-      }
-    }
-
-    const profileId = memStore.profilesByClerkId.get(clerkUserId);
-    if (!profileId) return null;
-    return memStore.profiles.get(profileId) || null;
-  }
-
   /**
    * Fetch profile by verified Supabase Auth user UUID
    */
@@ -78,115 +50,7 @@ export class DatabaseService {
 
     const profileId = memStore.profilesBySupabaseId.get(supabaseUserId);
     if (!profileId) return null;
-    const existing = await this.getProfileById(profileId);
-    if (existing) {
-      existing.supabaseUserId = supabaseUserId;
-      return existing;
-    }
     return memStore.profiles.get(profileId) || null;
-  }
-
-  /**
-   * Fetch profile by email address
-   */
-  async getProfileByEmail(email: string): Promise<UserProfile | null> {
-    const normalizedEmail = email.trim().toLowerCase();
-    if (isSupabaseConfigured()) {
-      try {
-        const { data, error } = await getSupabase()
-          .from('profiles')
-          .select('*')
-          .ilike('email', normalizedEmail)
-          .maybeSingle();
-
-        if (error) {
-          logger.warn('Supabase getProfileByEmail error, falling back to memory store', { error });
-        } else if (data) {
-          return this.mapSupabaseProfile(data);
-        }
-      } catch (err) {
-        logger.warn('Supabase query failed, falling back to memory store', { err });
-      }
-    }
-
-    const profileId = memStore.profilesByEmail.get(normalizedEmail);
-    if (!profileId) return null;
-    return memStore.profiles.get(profileId) || null;
-  }
-
-  /**
-   * Cryptographically link Supabase user ID to an existing profile
-   */
-  async linkSupabaseIdentity(
-    profileId: string,
-    supabaseUserId: string,
-    linkProofType: 'verified_oauth_sub' | 'dual_token_exchange' | 'admin_preseed' | 'email_otp_verified',
-    metadata?: Record<string, any>
-  ): Promise<boolean> {
-    if (isSupabaseConfigured()) {
-      try {
-        // 1. Update profile with supabase_user_id
-        const { error: updateErr } = await getSupabase()
-          .from('profiles')
-          .update({ supabase_user_id: supabaseUserId })
-          .eq('id', profileId);
-
-        if (updateErr) {
-          if (updateErr.code === 'PGRST204' || updateErr.code === '42703') {
-            logger.warn('supabase_user_id column pending migration 003 execution in Supabase SQL editor; linking in memory store', { profileId, supabaseUserId });
-            let memProf = memStore.profiles.get(profileId);
-            if (!memProf) {
-              const fetched = await this.getProfileById(profileId);
-              if (fetched) {
-                memProf = fetched;
-                memStore.profiles.set(profileId, memProf);
-              }
-            }
-            if (memProf) {
-              memProf.supabaseUserId = supabaseUserId;
-              memStore.profilesBySupabaseId.set(supabaseUserId, profileId);
-              return true;
-            }
-          }
-          logger.error('Failed to update supabase_user_id on profile', { updateErr, profileId, supabaseUserId });
-          return false;
-        }
-
-        // 2. Insert audit mapping record
-        const profile = await this.getProfileById(profileId);
-        if (profile) {
-          const { error: linkErr } = await getSupabase()
-            .from('auth_identity_links')
-            .upsert(
-              {
-                profile_id: profileId,
-                clerk_user_id: profile.clerkUserId || 'clerk_' + profileId,
-                supabase_user_id: supabaseUserId,
-                link_proof_type: linkProofType,
-                metadata: metadata || {},
-              },
-              { onConflict: 'profile_id' }
-            );
-
-          if (linkErr) {
-            logger.warn('Could not insert auth_identity_links record', { linkErr });
-          }
-        }
-        return true;
-      } catch (err) {
-        logger.error('Exception linking supabase identity', { err, profileId, supabaseUserId });
-        return false;
-      }
-    }
-
-    // In-memory fallback
-    const profile = memStore.profiles.get(profileId);
-    if (profile) {
-      profile.supabaseUserId = supabaseUserId;
-      memStore.profilesBySupabaseId.set(supabaseUserId, profileId);
-      return true;
-    }
-    return false;
   }
 
   /**
@@ -215,11 +79,10 @@ export class DatabaseService {
   }
 
   /**
-   * Create a new user profile associated with a verified Clerk or Supabase user ID
+   * Create a new user profile associated with a verified Supabase Auth user ID
    */
   async createProfile(data: {
-    clerkUserId?: string | null;
-    supabaseUserId?: string | null;
+    supabaseUserId: string;
     email: string;
     name?: string | null;
     profileImageUrl?: string | null;
@@ -242,11 +105,9 @@ export class DatabaseService {
     const id = randomUUID();
     const now = new Date().toISOString();
 
-    const clerkId = data.clerkUserId || (data.supabaseUserId ? `sb_${data.supabaseUserId}` : `user_${randomUUID()}`);
     const profile: UserProfile = {
       id,
-      clerkUserId: clerkId,
-      supabaseUserId: data.supabaseUserId || null,
+      supabaseUserId: data.supabaseUserId,
       email: data.email,
       name: data.name || null,
       profileImageUrl: data.profileImageUrl || null,
@@ -275,7 +136,8 @@ export class DatabaseService {
       try {
         const insertPayload: Record<string, any> = {
           id: profile.id,
-          clerk_user_id: profile.clerkUserId,
+          supabase_user_id: profile.supabaseUserId,
+          clerk_user_id: `sb_${profile.supabaseUserId}`, // backwards compatibility with legacy non-null constraint
           email: profile.email,
           name: profile.name,
           profile_image_url: profile.profileImageUrl,
@@ -299,9 +161,6 @@ export class DatabaseService {
           created_at: profile.createdAt,
           updated_at: profile.updatedAt,
         };
-        if (profile.supabaseUserId) {
-          insertPayload.supabase_user_id = profile.supabaseUserId;
-        }
 
         const { data: inserted, error } = await getSupabase()
           .from('profiles')
@@ -331,14 +190,8 @@ export class DatabaseService {
             }
           }
           if (error.code === '23505') {
-            if (data.clerkUserId) {
-              const existing = await this.getProfileByClerkId(data.clerkUserId);
-              if (existing) return existing;
-            }
-            if (data.supabaseUserId) {
-              const existingSb = await this.getProfileBySupabaseId(data.supabaseUserId);
-              if (existingSb) return existingSb;
-            }
+            const existingSb = await this.getProfileBySupabaseId(data.supabaseUserId);
+            if (existingSb) return existingSb;
           }
           logger.warn('Supabase createProfile insert failed, saving in memory', { error });
         } else if (inserted) {
@@ -359,8 +212,9 @@ export class DatabaseService {
 
     // Fallback store
     memStore.profiles.set(profile.id, profile);
-    if (profile.clerkUserId) memStore.profilesByClerkId.set(profile.clerkUserId, profile.id);
-    if (profile.supabaseUserId) memStore.profilesBySupabaseId.set(profile.supabaseUserId, profile.id);
+    if (profile.supabaseUserId) {
+      memStore.profilesBySupabaseId.set(profile.supabaseUserId, profile.id);
+    }
     if (profile.email) memStore.profilesByEmail.set(profile.email.toLowerCase(), profile.id);
     await this.createUserPreferences(profile.id);
     return profile;
@@ -1099,7 +953,6 @@ export class DatabaseService {
 
     const profile = memStore.profiles.get(userId);
     if (profile) {
-      if (profile.clerkUserId) memStore.profilesByClerkId.delete(profile.clerkUserId);
       if (profile.supabaseUserId) memStore.profilesBySupabaseId.delete(profile.supabaseUserId);
       if (profile.email) memStore.profilesByEmail.delete(profile.email.toLowerCase());
       memStore.profiles.delete(userId);

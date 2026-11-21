@@ -6,8 +6,8 @@ import { logger } from '../utils/logger.js';
 
 /**
  * Pure Supabase Authentication Middleware for NutriScan Pro.
- * Cryptographically verifies Supabase JWT access tokens via GoTrue server API,
- * maps authenticated Supabase user UUIDs to internal public.profiles.id (UUID),
+ * Cryptographically verifies Supabase JWT access tokens via GoTrue API,
+ * maps authenticated Supabase user UUIDs to dedicated public.profiles.id,
  * and enforces strict multi-tenant isolation across all routes.
  */
 export async function requireAuth(
@@ -54,48 +54,9 @@ export async function requireAuth(
     // 1. Direct lookup by supabase_user_id
     let profile = await db.getProfileBySupabaseId(supabaseUserId);
 
-    // 2. Cryptographic account linkage for existing historical profiles
-    if (!profile && sbUser.email) {
-      const isVerified =
-        sbUser.email_confirmed_at != null ||
-        sbUser.app_metadata?.provider === 'google' ||
-        (Array.isArray(sbUser.identities) && sbUser.identities.some((i: any) => i.provider === 'google'));
-
-      if (isVerified) {
-        const existingProfile = await db.getProfileByEmail(sbUser.email);
-        if (existingProfile) {
-          // Anti-hijacking guard: reject if profile is already claimed by another Supabase ID
-          if (existingProfile.supabaseUserId && existingProfile.supabaseUserId !== supabaseUserId) {
-            logger.warn('Rejected conflicting Supabase identity mapping', {
-              profileId: existingProfile.id,
-              existing: existingProfile.supabaseUserId,
-              attempted: supabaseUserId,
-            });
-            res.status(409).json({
-              success: false,
-              error: 'Conflict',
-              message: 'This account is already linked to another Supabase identity.',
-            });
-            return;
-          }
-
-          const proofType =
-            sbUser.app_metadata?.provider === 'google' ? 'verified_oauth_sub' : 'email_otp_verified';
-          await db.linkSupabaseIdentity(existingProfile.id, supabaseUserId, proofType, {
-            email: sbUser.email,
-            provider: sbUser.app_metadata?.provider || 'email',
-          });
-          logger.info(
-            `Safely linked existing profile ${existingProfile.id} (${existingProfile.email}) to Supabase user ${supabaseUserId} via ${proofType}`
-          );
-          profile = existingProfile;
-        }
-      }
-    }
-
-    // 3. New Supabase user bootstrap
+    // 2. Fresh profile creation for new Supabase user
     if (!profile) {
-      logger.info(`Bootstrapping new profile for Supabase user: ${supabaseUserId}`);
+      logger.info(`Creating fresh profile for Supabase user: ${supabaseUserId}`);
       const userEmail = sbUser.email || `${supabaseUserId}@user.nutriscan.app`;
       const name =
         sbUser.user_metadata?.full_name ||
@@ -119,7 +80,6 @@ export async function requireAuth(
       email: profile.email,
       name: profile.name || undefined,
       authProvider: 'supabase',
-      clerkUserId: profile.clerkUserId || null,
     };
 
     next();

@@ -33,7 +33,7 @@ class ApiClient {
   Future<void> _initTokenFromStorage() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final savedToken = prefs.getString('auth_session_token') ?? prefs.getString('clerk_session_token');
+      final savedToken = prefs.getString('auth_session_token');
       if (savedToken != null && savedToken.isNotEmpty) {
         _sessionToken = savedToken;
       }
@@ -49,10 +49,8 @@ class ApiClient {
     SharedPreferences.getInstance().then((prefs) {
       if (token != null && token.isNotEmpty) {
         prefs.setString('auth_session_token', token);
-        prefs.setString('clerk_session_token', token);
       } else {
         prefs.remove('auth_session_token');
-        prefs.remove('clerk_session_token');
       }
     }).catchError((_) {});
   }

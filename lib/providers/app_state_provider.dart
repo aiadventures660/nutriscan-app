@@ -27,10 +27,6 @@ class AppStateProvider extends ChangeNotifier {
   String? get authUserId => _authUserId;
   bool get isLoggedIn => _isLoggedIn;
 
-  // Backward-compatibility aliases
-  String? get clerkUserId => _authUserId;
-  bool get isClerkLoggedIn => _isLoggedIn;
-
   // Google AI Free-Tier Model & Custom API Key
   String _selectedAiModel = 'gemini-flash-lite-latest';
   String _customApiKey = '';
@@ -230,7 +226,6 @@ class AppStateProvider extends ChangeNotifier {
   /// - User Preferences
   Future<void> restoreUserDataFromBackend({
     String? authId,
-    String? clerkId,
     String? fallbackEmail,
     String? fallbackName,
     String? photoUrl,
@@ -239,15 +234,13 @@ class AppStateProvider extends ChangeNotifier {
     _isRestoringBackend = true;
 
     try {
-      final effectiveId = authId ?? clerkId ?? '';
+      final effectiveId = authId ?? '';
       _authUserId = effectiveId;
       _isLoggedIn = true;
 
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('auth_user_id', effectiveId);
     await prefs.setBool('auth_is_authenticated', true);
-    await prefs.setString('clerk_user_id', effectiveId);
-    await prefs.setBool('clerk_is_authenticated', true);
 
     // 1. Fetch user profile from Supabase
     try {
@@ -471,25 +464,11 @@ class AppStateProvider extends ChangeNotifier {
 
     await restoreUserDataFromBackend(
       authId: authId,
-      clerkId: authId,
       fallbackEmail: email,
       fallbackName: name,
       photoUrl: photoUrl,
     );
   }
-
-  Future<void> linkClerkAccount({
-    required String? clerkId,
-    String? email,
-    String? name,
-    String? photoUrl,
-  }) =>
-      linkAccount(
-        authId: clerkId,
-        email: email,
-        name: name,
-        photoUrl: photoUrl,
-      );
 
   /// Synchronize active user profile across all screens
   Future<void> syncUserData({
@@ -501,7 +480,6 @@ class AppStateProvider extends ChangeNotifier {
     if (_authUserId != authId) {
       await restoreUserDataFromBackend(
         authId: authId,
-        clerkId: authId,
         fallbackEmail: email,
         fallbackName: name,
         photoUrl: photoUrl,
@@ -533,8 +511,6 @@ class AppStateProvider extends ChangeNotifier {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('auth_user_id', authId);
         await prefs.setBool('auth_is_authenticated', true);
-        await prefs.setString('clerk_user_id', authId);
-        await prefs.setBool('clerk_is_authenticated', true);
         if (_userProfileEmail.isNotEmpty) {
           await prefs.setString('user_email', _userProfileEmail);
         }
@@ -547,19 +523,6 @@ class AppStateProvider extends ChangeNotifier {
       } catch (_) {}
     }
   }
-
-  Future<void> syncClerkUserData({
-    required String clerkId,
-    required String? email,
-    required String? name,
-    String? photoUrl,
-  }) =>
-      syncUserData(
-        authId: clerkId,
-        email: email,
-        name: name,
-        photoUrl: photoUrl,
-      );
 
   Future<void> onLogout() async {
     _authUserId = null;
@@ -577,8 +540,6 @@ class AppStateProvider extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('auth_user_id');
       await prefs.setBool('auth_is_authenticated', false);
-      await prefs.remove('clerk_user_id');
-      await prefs.setBool('clerk_is_authenticated', false);
       await prefs.remove('user_name');
       await prefs.remove('user_email');
       await prefs.remove('user_photo_path');
@@ -588,8 +549,6 @@ class AppStateProvider extends ChangeNotifier {
       ApiClient().setTokenProvider(null);
     } catch (_) {}
   }
-
-  Future<void> onClerkLogout() => onLogout();
 
   bool _isInitialized = false;
   bool get isInitialized => _isInitialized;
@@ -606,8 +565,8 @@ class AppStateProvider extends ChangeNotifier {
       _userProfileName = prefs.getString('user_name') ?? 'Nutrition User';
       _userProfileEmail = prefs.getString('user_email') ?? '';
       _userPhotoPath = prefs.getString('user_photo_path');
-      _authUserId = prefs.getString('auth_user_id') ?? prefs.getString('clerk_user_id');
-      _isLoggedIn = prefs.getBool('auth_is_authenticated') ?? prefs.getBool('clerk_is_authenticated') ?? false;
+      _authUserId = prefs.getString('auth_user_id');
+      _isLoggedIn = prefs.getBool('auth_is_authenticated') ?? false;
 
       // AI Model and Custom Key configuration (with obfuscation decoding & obsolete model safety)
       _selectedAiModel =

@@ -3,7 +3,6 @@ import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { DatabaseService } from '../services/db.service';
-import { UserProfile, MealRecord, UserPreferencesData } from '../types';
 
 async function runPreDeploymentVerification() {
   console.log('\n======================================================');
@@ -13,25 +12,28 @@ async function runPreDeploymentVerification() {
   const db = new DatabaseService();
 
   // --------------------------------------------------------------------------
-  // TEST 1: Identity Migration & Existing Legacy Account Linking
+  // TEST 1: Fresh Supabase User Profile Bootstrapping
   // --------------------------------------------------------------------------
-  console.log('Test 1: Existing Clerk User Identity Migration');
-  const legacyClerkId = 'user_clerk_legacy_' + Date.now();
-  const legacyEmail = `legacy_${Date.now()}@example.com`;
+  console.log('Test 1: Fresh Supabase User Profile Creation');
+  const freshSbUserId = randomUUID();
+  const freshEmail = `user_${Date.now()}@example.com`;
 
-  // Simulate an existing profile that was created during the Clerk era
-  const legacyProfile = await db.createProfile({
-    email: legacyEmail,
-    name: 'Legacy Clerk User',
-    clerkUserId: legacyClerkId,
+  const newProfile = await db.createProfile({
+    email: freshEmail,
+    name: 'Fresh Supabase User',
+    supabaseUserId: freshSbUserId,
   });
 
-  assert.ok(legacyProfile, 'Legacy profile must be created');
-  assert.strictEqual(legacyProfile.clerkUserId, legacyClerkId, 'Historical Clerk ID must be preserved');
-  console.log(`  ✓ Legacy profile created with Clerk ID: ${legacyClerkId}`);
+  assert.ok(newProfile, 'Fresh profile must be created');
+  assert.strictEqual(newProfile.supabaseUserId, freshSbUserId, 'supabaseUserId must match');
+  assert.strictEqual(newProfile.email, freshEmail, 'email must match');
+  console.log(`  ✓ Fresh profile created with UUID: ${newProfile.id} for Supabase user: ${freshSbUserId}`);
 
-  // Add meals and preferences under legacy profile
-  const meal1 = await db.createMeal(legacyProfile.id, {
+  // --------------------------------------------------------------------------
+  // TEST 2: Nutrition Data Association & Relational Integrity
+  // --------------------------------------------------------------------------
+  console.log('\nTest 2: Nutrition Data Association & Relational Integrity');
+  const meal1 = await db.createMeal(newProfile.id, {
     name: 'Grilled Salmon with Brown Rice',
     calories: 580,
     protein: 45,
@@ -40,9 +42,9 @@ async function runPreDeploymentVerification() {
     mealType: 'Dinner',
     isAiEstimate: false,
   });
-  assert.ok(meal1, 'Legacy meal 1 must be created');
+  assert.ok(meal1, 'Meal 1 must be created');
 
-  const meal2 = await db.createMeal(legacyProfile.id, {
+  const meal2 = await db.createMeal(newProfile.id, {
     name: 'Organic Greek Yogurt with Berries',
     calories: 220,
     protein: 20,
@@ -51,61 +53,35 @@ async function runPreDeploymentVerification() {
     mealType: 'Breakfast',
     isAiEstimate: false,
   });
-  assert.ok(meal2, 'Legacy meal 2 must be created');
+  assert.ok(meal2, 'Meal 2 must be created');
 
-  const initialMeals = await db.getMeals(legacyProfile.id);
-  assert.strictEqual(initialMeals.meals.length, 2, 'Legacy user must have 2 meals');
-  console.log(`  ✓ Initial meals stored under profile UUID: ${legacyProfile.id}`);
+  const userMeals = await db.getMeals(newProfile.id);
+  assert.strictEqual(userMeals.meals.length, 2, 'User must have exactly 2 meals');
+  assert.strictEqual(userMeals.meals[0].name, meal2.name, 'Meal 2 in order');
+  assert.strictEqual(userMeals.meals[1].name, meal1.name, 'Meal 1 in order');
+  console.log(`  ✓ 100% of user meals correctly associated with profile UUID: ${newProfile.id}`);
 
-  // Now simulate the user signing in for the first time via Supabase Auth
-  const newSupabaseUserId = randomUUID();
-  console.log(`  Linking newly authenticated Supabase UUID: ${newSupabaseUserId}...`);
-
-  const linkSuccess = await db.linkSupabaseIdentity(legacyProfile.id, newSupabaseUserId, 'email_otp_verified', {
-    verifiedEmail: legacyEmail,
-  });
-  assert.strictEqual(linkSuccess, true, 'Profile must be successfully linked');
-  console.log('  ✓ Supabase user ID linked while retaining historical Clerk ID and internal UUID');
-
-  // Verify resolution via getProfileBySupabaseId
-  const resolvedProfile = await db.getProfileBySupabaseId(newSupabaseUserId);
-  assert.ok(resolvedProfile, 'Profile must resolve by Supabase user ID');
-  assert.strictEqual(resolvedProfile!.id, legacyProfile.id, 'Resolved profile ID must match original');
-  assert.strictEqual(resolvedProfile!.clerkUserId, legacyClerkId, 'Historical Clerk ID retained');
-  console.log('  ✓ Profile resolves immediately from Supabase Auth UUID');
-
-  // --------------------------------------------------------------------------
-  // TEST 2: Data Accessibility (Meals, Preferences, History)
-  // --------------------------------------------------------------------------
-  console.log('\nTest 2: Complete Relational Data Accessibility Post-Migration');
-  const postMigrationMeals = await db.getMeals(resolvedProfile!.id);
-  assert.strictEqual(postMigrationMeals.meals.length, 2, 'All 2 historical meals must remain intact');
-  assert.strictEqual(postMigrationMeals.meals[0].name, meal2.name, 'Meal order and content must match');
-  assert.strictEqual(postMigrationMeals.meals[1].name, meal1.name, 'Meal order and content must match');
-  console.log('  ✓ 100% of historical meals accessible to the user after Supabase login');
-
-  const preferences = await db.getUserPreferences(resolvedProfile!.id);
+  const preferences = await db.getUserPreferences(newProfile.id);
   assert.ok(preferences, 'Preferences must exist');
-  assert.strictEqual(preferences.userId, legacyProfile.id, 'Preferences must link to unchanged profile UUID');
-  console.log('  ✓ User preferences accessible and intact');
+  assert.strictEqual(preferences.userId, newProfile.id, 'Preferences must link to user profile');
+  console.log('  ✓ User preferences created and verified');
 
   // --------------------------------------------------------------------------
-  // TEST 3: Account Takeover Prevention
+  // TEST 3: Account Takeover Prevention & Security Boundary
   // --------------------------------------------------------------------------
   console.log('\nTest 3: Account Takeover Prevention & Security Boundary');
-  const differentEmail = 'attacker@evil.com';
+  const resolved = await db.getProfileBySupabaseId(freshSbUserId);
+  assert.ok(resolved, 'Profile must resolve by Supabase user ID');
+  assert.strictEqual(resolved?.id, newProfile.id, 'Must resolve to the exact profile UUID');
 
-  // An attacker with a different email attempts to link or claim the legacy profile
-  const mismatchedProfile = await db.getProfileByEmail(differentEmail);
-  assert.strictEqual(mismatchedProfile, null, 'Attacker email must NOT resolve to legacy user profile');
-
-  // Attempting to look up existing user's linked supabase ID
-  const existingForSupabase = await db.getProfileBySupabaseId(newSupabaseUserId);
-  assert.strictEqual(existingForSupabase?.email, legacyEmail);
-  console.log('  ✓ Account takeover rejected: Supabase identity mapping is strictly unique and email-verified');
+  // Verify that an arbitrary unauthenticated ID cannot access this profile
+  const attackerSbId = randomUUID();
+  const attackerLookup = await db.getProfileBySupabaseId(attackerSbId);
+  assert.strictEqual(attackerLookup, null, 'Arbitrary Supabase ID must NEVER resolve to another user profile');
+  console.log('  ✓ Account takeover rejected: Supabase identity mapping is strictly unique per user');
 
   // --------------------------------------------------------------------------
-  // TEST 4: Cross-Tenant Data Isolation
+  // TEST 4: Cross-Tenant Multi-User Isolation
   // --------------------------------------------------------------------------
   console.log('\nTest 4: Cross-Tenant Multi-User Isolation');
   const userB_SupabaseId = randomUUID();
@@ -123,7 +99,7 @@ async function runPreDeploymentVerification() {
   console.log('  ✓ Cross-tenant meal isolation verified');
 
   // --------------------------------------------------------------------------
-  // TEST 5: Backup Restoration Integrity & Dry-Run
+  // TEST 5: Verified Pre-Migration Backup Restoration Check
   // --------------------------------------------------------------------------
   console.log('\nTest 5: Verified Pre-Migration Backup Restoration Check');
   const backupDir = 'C:/Users/Pankaj Singh/.gemini/antigravity/brain/70346060-28a5-44df-befc-f1f6c0522f6e/backup_pre_migration';
@@ -140,11 +116,10 @@ async function runPreDeploymentVerification() {
   const mealsBackup = JSON.parse(fs.readFileSync(path.join(backupDir, 'meals.json'), 'utf8'));
   const prefsBackup = JSON.parse(fs.readFileSync(path.join(backupDir, 'user_preferences.json'), 'utf8'));
 
-  assert.strictEqual(profilesBackup.length, 8, 'Exactly 8 profiles must be in backup');
-  assert.strictEqual(mealsBackup.length, 7, 'Exactly 7 meals must be in backup');
-  assert.strictEqual(prefsBackup.length, 8, 'Exactly 8 user preference records must be in backup');
+  assert.strictEqual(profilesBackup.length, 8, 'Exactly 8 profiles in backup');
+  assert.strictEqual(mealsBackup.length, 7, 'Exactly 7 meals in backup');
+  assert.strictEqual(prefsBackup.length, 8, 'Exactly 8 user preference records in backup');
 
-  // Verify relational integrity in backup: Every meal's user_id exists in profiles
   const profileIdSet = new Set(profilesBackup.map((p: any) => p.id));
   for (const meal of mealsBackup) {
     assert.ok(profileIdSet.has(meal.user_id), `Meal ${meal.id} must reference a valid profile ID in backup`);
@@ -172,14 +147,15 @@ async function runPreDeploymentVerification() {
   const migration003Sql = fs.readFileSync(migration003Path, 'utf8');
 
   assert.ok(migration003Sql.includes('ADD COLUMN IF NOT EXISTS supabase_user_id UUID UNIQUE;'), 'Must safely add supabase_user_id column');
-  assert.ok(migration003Sql.includes('CREATE TABLE IF NOT EXISTS public.auth_identity_links'), 'Must create auth_identity_links table');
-  assert.ok(migration003Sql.includes('ALTER TABLE public.auth_identity_links ENABLE ROW LEVEL SECURITY;'), 'Must enable RLS');
+  assert.ok(migration003Sql.includes('ALTER COLUMN clerk_user_id DROP NOT NULL;'), 'Must make legacy clerk_user_id nullable');
+  assert.ok(migration003Sql.includes('ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;'), 'Must enable RLS on profiles');
   assert.ok(migration003Sql.includes('supabase_user_id = auth.uid()'), 'Must enforce RLS using auth.uid()');
   assert.ok(migration003Sql.includes('ON public.meals'), 'Must include RLS for meals');
   assert.ok(migration003Sql.includes('ON public.user_preferences'), 'Must include RLS for preferences');
   assert.ok(migration003Sql.includes('ON public.hydration_logs'), 'Must include RLS for hydration');
   assert.ok(migration003Sql.includes('ON public.favorite_meals'), 'Must include RLS for favorites');
-  console.log('  ✓ Migration 003 syntax, safety idempotency (IF NOT EXISTS), and comprehensive RLS verified');
+  assert.ok(migration003Sql.includes('Authenticated users access food-images'), 'Must configure storage RLS');
+  console.log('  ✓ Migration 003 fresh setup DDL, clerk_user_id nullability, and RLS policies verified');
 
   console.log('\n======================================================');
   console.log('ALL PRE-DEPLOYMENT RIGOROUS VERIFICATION CHECKS PASSED!');

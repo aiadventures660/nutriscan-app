@@ -30,9 +30,6 @@ class AuthScreen extends StatefulWidget {
   static String parseAuthError(dynamic error) =>
       _AuthScreenState.parseAuthError(error);
 
-  /// Backward-compatible alias for previous Clerk calls
-  static String parseClerkError(dynamic error) => parseAuthError(error);
-
   @override
   State<AuthScreen> createState() => _AuthScreenState();
 }
@@ -233,7 +230,6 @@ class _AuthScreenState extends State<AuthScreen> with TickerProviderStateMixin {
     // Restore user profile, targets, and meals from backend
     await provider.restoreUserDataFromBackend(
       authId: sbUser.id,
-      clerkId: sbUser.id,
       fallbackEmail: primaryEmail,
       fallbackName: displayName,
       photoUrl: photoUrl,

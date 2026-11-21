@@ -1,8 +1,8 @@
 -- ============================================================================
--- NutriScan Supabase Migration 003: Supabase Auth Identity Mapping & Dual-Auth Support
+-- NutriScan Supabase Migration 003: Fresh Supabase Auth Setup & Strict Multi-Tenant RLS
 -- ============================================================================
 
--- 1. Add nullable supabase_user_id to public.profiles
+-- 1. Ensure supabase_user_id column exists on public.profiles
 ALTER TABLE public.profiles 
   ADD COLUMN IF NOT EXISTS supabase_user_id UUID UNIQUE;
 
@@ -10,34 +10,27 @@ CREATE INDEX IF NOT EXISTS idx_profiles_supabase_user_id
   ON public.profiles(supabase_user_id) 
   WHERE supabase_user_id IS NOT NULL;
 
--- 2. Audit & Verification Mapping Table
-CREATE TABLE IF NOT EXISTS public.auth_identity_links (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  profile_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-  clerk_user_id TEXT NOT NULL,
-  supabase_user_id UUID NOT NULL,
-  link_proof_type TEXT NOT NULL CHECK (link_proof_type IN ('verified_oauth_sub', 'dual_token_exchange', 'admin_preseed', 'email_otp_verified')),
-  linked_at TIMESTAMPTZ DEFAULT NOW(),
-  metadata JSONB DEFAULT '{}'::jsonb,
-  CONSTRAINT uq_auth_identity_links_profile UNIQUE (profile_id),
-  CONSTRAINT uq_auth_identity_links_supabase UNIQUE (supabase_user_id)
-);
+-- 2. Make legacy clerk_user_id nullable (new Supabase users do not have a Clerk ID)
+ALTER TABLE public.profiles 
+  ALTER COLUMN clerk_user_id DROP NOT NULL;
 
-CREATE INDEX IF NOT EXISTS idx_auth_identity_links_clerk 
-  ON public.auth_identity_links(clerk_user_id);
-CREATE INDEX IF NOT EXISTS idx_auth_identity_links_supabase 
-  ON public.auth_identity_links(supabase_user_id);
+-- 3. Enable Row Level Security across all user data tables
+ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.meals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.user_preferences ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.hydration_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.favorite_meals ENABLE ROW LEVEL SECURITY;
 
--- 3. Row Level Security updates for Supabase authenticated users:
-ALTER TABLE public.auth_identity_links ENABLE ROW LEVEL SECURITY;
+-- 4. Clean up any overly permissive legacy policies
+DROP POLICY IF EXISTS "Backend API profiles access" ON public.profiles;
+DROP POLICY IF EXISTS "Backend API preferences access" ON public.user_preferences;
+DROP POLICY IF EXISTS "Backend API meals access" ON public.meals;
+DROP POLICY IF EXISTS "Backend API hydration access" ON public.hydration_logs;
+DROP POLICY IF EXISTS "Backend API favorites access" ON public.favorite_meals;
 
-DROP POLICY IF EXISTS "Users can view their own identity link" ON public.auth_identity_links;
-CREATE POLICY "Users can view their own identity link"
-  ON public.auth_identity_links
-  FOR SELECT
-  TO authenticated
-  USING (supabase_user_id = auth.uid());
-
+-- 5. Strict User Isolation RLS Policies
+-- Authenticated Supabase users can ONLY access rows mapped to their auth.uid()
+-- Historical profiles (where supabase_user_id IS NULL) are completely inaccessible
 DROP POLICY IF EXISTS "Users can access their own profile via Supabase Auth" ON public.profiles;
 CREATE POLICY "Users can access their own profile via Supabase Auth"
   ON public.profiles
@@ -77,3 +70,20 @@ CREATE POLICY "Users can access their own favorites via Supabase Auth"
   TO authenticated
   USING (user_id IN (SELECT id FROM public.profiles WHERE supabase_user_id = auth.uid()))
   WITH CHECK (user_id IN (SELECT id FROM public.profiles WHERE supabase_user_id = auth.uid()));
+
+-- 6. Storage Policies: Enforce authenticated user access on private buckets
+DROP POLICY IF EXISTS "Authenticated users access food-images" ON storage.objects;
+CREATE POLICY "Authenticated users access food-images"
+  ON storage.objects
+  FOR ALL
+  TO authenticated, service_role
+  USING (bucket_id = 'food-images')
+  WITH CHECK (bucket_id = 'food-images');
+
+DROP POLICY IF EXISTS "Authenticated users access user-avatars" ON storage.objects;
+CREATE POLICY "Authenticated users access user-avatars"
+  ON storage.objects
+  FOR ALL
+  TO authenticated, service_role
+  USING (bucket_id = 'user-avatars')
+  WITH CHECK (bucket_id = 'user-avatars');
