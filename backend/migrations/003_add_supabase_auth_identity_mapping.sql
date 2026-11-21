@@ -61,3 +61,19 @@ CREATE POLICY "Users can access their own preferences via Supabase Auth"
   TO authenticated
   USING (user_id IN (SELECT id FROM public.profiles WHERE supabase_user_id = auth.uid()))
   WITH CHECK (user_id IN (SELECT id FROM public.profiles WHERE supabase_user_id = auth.uid()));
+
+DROP POLICY IF EXISTS "Users can access their own hydration via Supabase Auth" ON public.hydration_logs;
+CREATE POLICY "Users can access their own hydration via Supabase Auth"
+  ON public.hydration_logs
+  FOR ALL
+  TO authenticated
+  USING (user_id IN (SELECT id FROM public.profiles WHERE supabase_user_id = auth.uid()))
+  WITH CHECK (user_id IN (SELECT id FROM public.profiles WHERE supabase_user_id = auth.uid()));
+
+DROP POLICY IF EXISTS "Users can access their own favorites via Supabase Auth" ON public.favorite_meals;
+CREATE POLICY "Users can access their own favorites via Supabase Auth"
+  ON public.favorite_meals
+  FOR ALL
+  TO authenticated
+  USING (user_id IN (SELECT id FROM public.profiles WHERE supabase_user_id = auth.uid()))
+  WITH CHECK (user_id IN (SELECT id FROM public.profiles WHERE supabase_user_id = auth.uid()));
