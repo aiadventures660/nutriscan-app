@@ -43,8 +43,8 @@ dependencies:
   gap: ^3.0.1
   flutter_svg: ^2.0.17
   http_parser: ^4.0.2
-  clerk_auth: 0.0.18-beta
-  clerk_flutter: ^0.0.18-beta
+  google_sign_in: ^6.2.2
+  supabase_flutter: ^2.18.3
 
 dev_dependencies:
   flutter_test:

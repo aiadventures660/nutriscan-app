@@ -8,7 +8,7 @@ import '../config/api_config.dart';
 
 typedef TokenProvider = Future<String?> Function();
 
-/// Thrown when an endpoint requires an authenticated Clerk session
+/// Thrown when an endpoint requires an authenticated session
 class AuthRequiredException implements Exception {
   final String message;
   const AuthRequiredException(this.message);
@@ -33,14 +33,14 @@ class ApiClient {
   Future<void> _initTokenFromStorage() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final savedToken = prefs.getString('clerk_session_token');
+      final savedToken = prefs.getString('auth_session_token') ?? prefs.getString('clerk_session_token');
       if (savedToken != null && savedToken.isNotEmpty) {
         _sessionToken = savedToken;
       }
     } catch (_) {}
   }
 
-  /// Update the active Clerk session JWT
+  /// Update the active session JWT
   void setSessionToken(String? token) {
     _sessionToken = token;
     if (kDebugMode) {
@@ -48,8 +48,10 @@ class ApiClient {
     }
     SharedPreferences.getInstance().then((prefs) {
       if (token != null && token.isNotEmpty) {
+        prefs.setString('auth_session_token', token);
         prefs.setString('clerk_session_token', token);
       } else {
+        prefs.remove('auth_session_token');
         prefs.remove('clerk_session_token');
       }
     }).catchError((_) {});

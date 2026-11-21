@@ -1,16 +1,17 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:clerk_flutter/clerk_flutter.dart';
-import 'config/api_config.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import 'providers/app_state_provider.dart';
 import 'config/app_theme.dart';
 import 'services/storage_service.dart';
 import 'services/api_client.dart';
 import 'services/app_preloader.dart';
+import 'services/supabase_auth_service.dart';
 import 'screens/enhanced_home_screen.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/user_setup_screen.dart';
-import 'screens/clerk_auth_screen.dart';
+import 'screens/auth_screen.dart';
 import 'widgets/nutri_loading_indicator.dart';
 
 void main() async {
@@ -26,6 +27,9 @@ void main() async {
   bool hasCompletedProfile = false;
 
   try {
+    // 0. Initialize Supabase Auth client for NutriScan Pro
+    await SupabaseAuthService.instance.initialize();
+
     // 1. Check onboarding and profile setup state
     final storageService = StorageService();
     hasSeenOnboarding = await storageService.hasSeenOnboarding();
@@ -35,28 +39,28 @@ void main() async {
     // (User Name, Photo Path, Targets, Hydration, History, Tips, Favorites, Theme)
     await appState.initialize();
 
-    // 3. Pre-cache essential visual assets (App logo, icon, and custom user avatar file)
+    // 3. Pre-cache app brand assets so the login & home screens render without pop-in
     await AppPreloader.precacheEssentialImages(appState);
   } catch (e) {
-    debugPrint('Startup preloading notice: $e');
+    debugPrint('App initialization error: $e');
   } finally {
-    // 4. Release the first frame to paint seamlessly with all data and images ready
+    // Allow the first frame to render smoothly with zero stutter or layout shifts
     binding.allowFirstFrame();
   }
 
-  runApp(FoodScannerApp(
+  runApp(NutriScanApp(
     hasSeenOnboarding: hasSeenOnboarding,
     hasCompletedProfile: hasCompletedProfile,
     appStateProvider: appState,
   ));
 }
 
-class FoodScannerApp extends StatelessWidget {
+class NutriScanApp extends StatelessWidget {
   final bool hasSeenOnboarding;
   final bool hasCompletedProfile;
   final AppStateProvider? appStateProvider;
 
-  const FoodScannerApp({
+  const NutriScanApp({
     super.key,
     required this.hasSeenOnboarding,
     required this.hasCompletedProfile,
@@ -80,80 +84,6 @@ class FoodScannerApp extends StatelessWidget {
             darkTheme: AppTheme.darkTheme,
             themeMode: themeMode,
             debugShowCheckedModeBanner: false,
-            builder: (context, child) {
-              return ClerkAuth(
-                config: ClerkAuthConfig(
-                  publishableKey: ApiConfig.clerkPublishableKey,
-                ),
-                child: ClerkErrorListener(
-                  handler: (context, error) {
-                    // Suppress duplicate SnackBar on ClerkAuthScreen where inline error banner is displayed
-                    if (ClerkAuthScreen.isScreenActive) {
-                      return;
-                    }
-
-                    final messenger = ScaffoldMessenger.maybeOf(context);
-                    if (messenger == null) return;
-
-                    final isDark = Theme.of(context).brightness == Brightness.dark;
-                    final cleanMessage = ClerkAuthScreen.parseClerkError(error);
-
-                    if (cleanMessage.isEmpty) return;
-
-                    messenger.hideCurrentSnackBar();
-                    messenger.showSnackBar(
-                      SnackBar(
-                        behavior: SnackBarBehavior.floating,
-                        elevation: 2,
-                        backgroundColor: isDark
-                            ? const Color(0xFF2C1518)
-                            : const Color(0xFFFEF2F2),
-                        margin: EdgeInsets.only(
-                          left: 16,
-                          right: 16,
-                          bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          side: BorderSide(
-                            color: isDark
-                                ? AppTheme.error.withValues(alpha: 0.4)
-                                : AppTheme.error.withValues(alpha: 0.25),
-                            width: 1.2,
-                          ),
-                        ),
-                        content: Row(
-                          children: [
-                            const Icon(
-                              Icons.error_outline_rounded,
-                              color: AppTheme.error,
-                              size: 20,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                cleanMessage,
-                                style: TextStyle(
-                                  color: isDark
-                                      ? const Color(0xFFFECACA)
-                                      : const Color(0xFF991B1B),
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        duration: const Duration(seconds: 4),
-                      ),
-                    );
-                  },
-                  child: child!,
-                ),
-              );
-            },
             home: AuthGate(
               hasSeenOnboarding: hasSeenOnboarding,
               hasCompletedProfile: hasCompletedProfile,
@@ -169,7 +99,7 @@ class FoodScannerApp extends StatelessWidget {
 /// 1. Unseen Onboarding -> [OnboardingScreen]
 /// 2. Incomplete Profile -> [UserSetupScreen]
 /// 3. Authenticated -> [EnhancedHomeScreen]
-/// 4. Signed Out -> [ClerkAuthScreen]
+/// 4. Signed Out -> [AuthScreen]
 class AuthGate extends StatefulWidget {
   final bool hasSeenOnboarding;
   final bool hasCompletedProfile;
@@ -185,7 +115,25 @@ class AuthGate extends StatefulWidget {
 }
 
 class _AuthGateState extends State<AuthGate> {
-  String? _syncedClerkId;
+  String? _syncedAuthId;
+  StreamSubscription<AuthState>? _authSub;
+
+  @override
+  void initState() {
+    super.initState();
+    // Reactively listen to Supabase authentication state transitions
+    _authSub = SupabaseAuthService.instance.authStateChanges.listen((data) {
+      if (mounted) {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -213,69 +161,39 @@ class _AuthGateState extends State<AuthGate> {
       );
     }
 
-    return ClerkAuthBuilder(
-      signingInBuilder: (context, authState) {
-        return Scaffold(
-          backgroundColor: AppTheme.backgroundDark,
-          body: Container(
-            decoration: BoxDecoration(gradient: AppTheme.backgroundGradient),
-            child: const Center(
-              child: NutriLoadingIndicator.fullScreen(
-                message: 'Signing in to NutriScan...',
-              ),
-            ),
-          ),
-        );
-      },
-      signedInBuilder: (context, authState) {
-        final user = authState.user;
-        if (user != null) {
-          // Configure dynamic token provider to guarantee fresh JWT for API client
-          ApiClient().setTokenProvider(() async {
-            try {
-              final token = await authState.sessionToken();
-              return token.jwt;
-            } catch (_) {
-              return authState.session?.lastActiveToken?.jwt;
-            }
-          });
+    // Active Supabase Auth Session
+    if (SupabaseAuthService.instance.isAuthenticated) {
+      final sbUser = SupabaseAuthService.instance.currentUser!;
+      ApiClient().setTokenProvider(() async {
+        return SupabaseAuthService.instance.accessToken;
+      });
+      final currentToken = SupabaseAuthService.instance.accessToken;
+      if (currentToken != null && currentToken.isNotEmpty) {
+        ApiClient().setSessionToken(currentToken);
+      }
 
-          final token = authState.session?.lastActiveToken?.jwt;
-          if (token != null && token.isNotEmpty) {
-            ApiClient().setSessionToken(token);
-          }
+      if (_syncedAuthId != sbUser.id) {
+        _syncedAuthId = sbUser.id;
+        final provider = context.read<AppStateProvider>();
+        final displayName = sbUser.userMetadata?['full_name'] as String? ??
+            sbUser.userMetadata?['name'] as String?;
+        final photoUrl = sbUser.userMetadata?['avatar_url'] as String? ??
+            sbUser.userMetadata?['picture'] as String?;
 
-          // Restore user data only ONCE per authenticated login/session transition,
-          // never repeatedly during widget rebuilds or empty history states.
-          if (_syncedClerkId != user.id) {
-            _syncedClerkId = user.id;
-            final provider = context.read<AppStateProvider>();
-            final emails = user.emailAddresses;
-            final primaryEmail = (emails != null && emails.isNotEmpty)
-                ? emails.first.emailAddress
-                : null;
-            final displayName = user.firstName != null
-                ? '${user.firstName} ${user.lastName ?? ''}'.trim()
-                : user.username;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          provider.restoreUserDataFromBackend(
+            authId: sbUser.id,
+            fallbackEmail: sbUser.email,
+            fallbackName: displayName,
+            photoUrl: photoUrl,
+          );
+        });
+      }
 
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              provider.restoreUserDataFromBackend(
-                clerkId: user.id,
-                fallbackEmail: primaryEmail,
-                fallbackName: displayName,
-                photoUrl: user.imageUrl,
-              );
-            });
-          }
-        } else {
-          _syncedClerkId = null;
-        }
-        return const EnhancedHomeScreen();
-      },
-      signedOutBuilder: (context, authState) {
-        _syncedClerkId = null;
-        return const ClerkAuthScreen();
-      },
-    );
+      return const EnhancedHomeScreen();
+    }
+
+    _syncedAuthId = null;
+    return const AuthScreen();
   }
 }

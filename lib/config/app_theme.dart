@@ -1,6 +1,5 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:clerk_flutter/clerk_flutter.dart';
 import 'dart:ui';
 
 class AppTheme {
@@ -385,20 +384,6 @@ class AppTheme {
           fontWeight: FontWeight.normal,
         ),
       ),
-      extensions: [
-        ClerkThemeExtension(
-          colors: const ClerkThemeColors(
-            background: Colors.white,
-            altBackground: Color(0xFFF1F6F3),
-            borderSide: Color(0x3300B368),
-            text: Color(0xFF0F1A14),
-            icon: Color(0xFF00B368),
-            lightweightText: Color(0xFF4A6153),
-            error: Color(0xFFE11D48),
-            accent: Color(0xFF00B368),
-          ),
-        ),
-      ],
     );
   }
 
@@ -581,20 +566,6 @@ class AppTheme {
           fontWeight: FontWeight.normal,
         ),
       ),
-      extensions: [
-        ClerkThemeExtension(
-          colors: const ClerkThemeColors(
-            background: Color(0xFF101713),
-            altBackground: Color(0xFF132219),
-            borderSide: Color(0x3300E676),
-            text: Color(0xFFF0F5F2),
-            icon: Color(0xFF00E676),
-            lightweightText: Color(0xFF94A89C),
-            error: Color(0xFFE11D48),
-            accent: Color(0xFF00E676),
-          ),
-        ),
-      ],
     );
   }
 

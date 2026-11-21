@@ -9,6 +9,8 @@ class StorageService {
   static const String _tipsKey = 'nutrition_tips_v3_final_no_images'; // Final version without any images
   static const String _onboardingKey = 'has_seen_onboarding';
   static const String _profileSetupKey = 'has_completed_profile_setup';
+  static const String _authUserIdKey = 'auth_user_id';
+  static const String _authSessionKey = 'auth_is_authenticated';
   static const String _clerkUserIdKey = 'clerk_user_id';
   static const String _clerkAuthSessionKey = 'clerk_is_authenticated';
   static const String _rememberMeKey = 'auth_remember_me';
@@ -227,34 +229,45 @@ class StorageService {
     await prefs.setBool(_profileSetupKey, complete);
   }
 
-  // Clerk User ID & Auth Session
-  Future<String?> getClerkUserId() async {
+  // Auth User ID & Session
+  Future<String?> getAuthUserId() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_clerkUserIdKey);
+    return prefs.getString(_authUserIdKey) ?? prefs.getString(_clerkUserIdKey);
   }
 
-  Future<void> setClerkUserId(String? id) async {
+  Future<void> setAuthUserId(String? id) async {
     final prefs = await SharedPreferences.getInstance();
     if (id != null) {
+      await prefs.setString(_authUserIdKey, id);
       await prefs.setString(_clerkUserIdKey, id);
     } else {
+      await prefs.remove(_authUserIdKey);
       await prefs.remove(_clerkUserIdKey);
     }
   }
 
-  Future<bool> isClerkAuthenticated() async {
+  Future<bool> isAuthAuthenticated() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_clerkAuthSessionKey) ?? false;
+    return prefs.getBool(_authSessionKey) ?? prefs.getBool(_clerkAuthSessionKey) ?? false;
   }
 
-  Future<void> setClerkAuthenticated(bool auth) async {
+  Future<void> setAuthAuthenticated(bool auth) async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_authSessionKey, auth);
     await prefs.setBool(_clerkAuthSessionKey, auth);
   }
 
-  // Clear Clerk Session on Logout (preserves user profile, targets, and meal history)
+  // Backward compatibility methods
+  Future<String?> getClerkUserId() => getAuthUserId();
+  Future<void> setClerkUserId(String? id) => setAuthUserId(id);
+  Future<bool> isClerkAuthenticated() => isAuthAuthenticated();
+  Future<void> setClerkAuthenticated(bool auth) => setAuthAuthenticated(auth);
+
+  // Clear Session on Logout (preserves user profile, targets, and meal history)
   Future<void> clearAuthSession() async {
     final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_authSessionKey);
+    await prefs.remove(_authUserIdKey);
     await prefs.remove(_clerkAuthSessionKey);
     await prefs.remove(_clerkUserIdKey);
   }

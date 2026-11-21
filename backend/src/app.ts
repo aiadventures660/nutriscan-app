@@ -13,6 +13,7 @@ import aiRoutes from './routes/ai.routes.js';
 import mealsRoutes from './routes/meals.routes.js';
 import dashboardRoutes from './routes/dashboard.routes.js';
 import userRoutes from './routes/user.routes.js';
+import authRoutes from './routes/auth.routes.js';
 
 export function createApp(): Application {
   const app = express();
@@ -63,6 +64,7 @@ export function createApp(): Application {
   });
 
   // API v1 Routes
+  app.use('/api/v1/auth', authRoutes);
   app.use('/api/v1/profile', profileRoutes);
   app.use('/api/v1/ai', aiRoutes);
   app.use('/api/v1/meals', mealsRoutes);

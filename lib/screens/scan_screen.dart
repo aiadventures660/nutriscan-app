@@ -10,7 +10,7 @@ import '../config/app_theme.dart';
 import '../widgets/animated_components.dart';
 import '../widgets/nutri_loading_indicator.dart';
 import '../services/api_client.dart';
-import 'clerk_auth_screen.dart';
+import 'auth_screen.dart';
 import 'scan_results_screen.dart';
 
 enum ScanMode { vision, barcode, voice }
@@ -885,7 +885,7 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
   bool get _isAuthenticated {
     final provider = context.read<AppStateProvider>();
     final hasToken = ApiClient().sessionToken != null && ApiClient().sessionToken!.isNotEmpty;
-    return provider.isClerkLoggedIn || hasToken;
+    return provider.isLoggedIn || hasToken;
   }
 
   void _showAuthRequiredDialog() {
@@ -926,7 +926,7 @@ class _ScanScreenState extends State<ScanScreen> with TickerProviderStateMixin {
             onPressed: () {
               Navigator.of(ctx).pop();
               Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const ClerkAuthScreen()),
+                MaterialPageRoute(builder: (_) => const AuthScreen()),
               );
             },
             style: ElevatedButton.styleFrom(

@@ -40,14 +40,14 @@ async function runTests() {
     const fakeTokenRes = await fetch(`${baseUrl}/api/v1/meals`, {
       headers: { Authorization: 'Bearer fake_jwt_token_12345' },
     });
-    assert.strictEqual(fakeTokenRes.status, 401, 'Should reject invalid Clerk token');
+    assert.strictEqual(fakeTokenRes.status, 401, 'Should reject invalid Supabase token');
     console.log('✓ Forged token rejection passed');
 
     // 5. Database Service: Profile creation, retrieval, and target persistence
     console.log('Test 5: Profile CRUD & database operations');
-    const testClerkUserId = 'user_test_' + Date.now();
+    const testSbUserId = 'sb_test_' + Date.now();
     const createdProfile = await db.createProfile({
-      clerkUserId: testClerkUserId,
+      supabaseUserId: testSbUserId,
       email: 'testuser@nutriscan.app',
       name: 'Alex Morgan',
       age: 28,
@@ -62,10 +62,9 @@ async function runTests() {
       targetWaterMl: 3000,
     });
     assert.ok(createdProfile.id, 'Created profile must have UUID');
-    assert.strictEqual(createdProfile.clerkUserId, testClerkUserId);
     assert.strictEqual(createdProfile.targetCalories, 2400);
 
-    const retrievedProfile = await db.getProfileByClerkId(testClerkUserId);
+    const retrievedProfile = await db.getProfileBySupabaseId(testSbUserId);
     assert.ok(retrievedProfile);
     assert.strictEqual(retrievedProfile!.id, createdProfile.id);
 

@@ -4,7 +4,6 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:clerk_flutter/clerk_flutter.dart';
 import '../config/app_theme.dart';
 import '../providers/app_state_provider.dart';
 
@@ -144,7 +143,8 @@ class UserAvatarWidget extends StatelessWidget {
         ),
       );
     } else if (photoPath != null && photoPath!.isNotEmpty) {
-      if (photoPath!.startsWith('http://') || photoPath!.startsWith('https://')) {
+      if (photoPath!.startsWith('http://') ||
+          photoPath!.startsWith('https://')) {
         innerContent = CachedNetworkImage(
           imageUrl: photoPath!,
           width: diameter,
@@ -343,7 +343,8 @@ Future<void> showPhotoPickerSheet(
                           ],
                         ),
                         IconButton(
-                          icon: Icon(Icons.close_rounded, color: AppTheme.textSecondary),
+                          icon: Icon(Icons.close_rounded,
+                              color: AppTheme.textSecondary),
                           onPressed: () => Navigator.pop(modalContext),
                         ),
                       ],
@@ -373,7 +374,8 @@ Future<void> showPhotoPickerSheet(
                             color: AppTheme.primaryGreen,
                             onTap: () async {
                               Navigator.pop(modalContext);
-                              await _pickImageFromSource(context, provider, ImageSource.camera);
+                              await _pickImageFromSource(
+                                  context, provider, ImageSource.camera);
                             },
                           ),
                         ),
@@ -385,7 +387,8 @@ Future<void> showPhotoPickerSheet(
                             color: AppTheme.macroCarbs,
                             onTap: () async {
                               Navigator.pop(modalContext);
-                              await _pickImageFromSource(context, provider, ImageSource.gallery);
+                              await _pickImageFromSource(
+                                  context, provider, ImageSource.gallery);
                             },
                           ),
                         ),
@@ -397,21 +400,14 @@ Future<void> showPhotoPickerSheet(
                               label: 'Remove',
                               color: AppTheme.errorRed,
                               onTap: () async {
-                                try {
-                                  final clerkAuth = ClerkAuth.of(context, listen: false);
-                                  if (clerkAuth.user != null) {
-                                    await clerkAuth.deleteUserImage();
-                                  }
-                                } catch (e) {
-                                  debugPrint('Clerk avatar delete notice: $e');
-                                }
                                 await provider.setUserPhoto(null);
                                 setModalState(() {});
                                 if (context.mounted) {
                                   Navigator.pop(modalContext);
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     SnackBar(
-                                      content: const Text('Photo removed. Using initials avatar.'),
+                                      content: const Text(
+                                          'Photo removed. Using initials avatar.'),
                                       backgroundColor: AppTheme.cardBackground,
                                     ),
                                   );
@@ -458,7 +454,8 @@ Future<void> showPhotoPickerSheet(
                                 Navigator.pop(modalContext);
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   SnackBar(
-                                    content: Text('Updated avatar to "${preset.name}"! ${preset.emoji}'),
+                                    content: Text(
+                                        'Updated avatar to "${preset.name}"! ${preset.emoji}'),
                                     backgroundColor: AppTheme.primaryGreen,
                                   ),
                                 );
@@ -474,13 +471,16 @@ Future<void> showPhotoPickerSheet(
                                     shape: BoxShape.circle,
                                     gradient: preset.gradient,
                                     border: Border.all(
-                                      color: isSelected ? Colors.white : Colors.transparent,
+                                      color: isSelected
+                                          ? Colors.white
+                                          : Colors.transparent,
                                       width: isSelected ? 2.5 : 0,
                                     ),
                                     boxShadow: [
                                       if (isSelected)
                                         BoxShadow(
-                                          color: AppTheme.primaryGreen.withValues(alpha: 0.5),
+                                          color: AppTheme.primaryGreen
+                                              .withValues(alpha: 0.5),
                                           blurRadius: 10,
                                           spreadRadius: 2,
                                         ),
@@ -501,7 +501,9 @@ Future<void> showPhotoPickerSheet(
                                         ? AppTheme.primaryGreen
                                         : AppTheme.textSecondary,
                                     fontSize: 10,
-                                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                                    fontWeight: isSelected
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
                                   ),
                                 ),
                               ],
@@ -574,25 +576,12 @@ Future<void> _pickImageFromSource(
 
     if (pickedFile != null) {
       final appDir = await getApplicationDocumentsDirectory();
-      final fileName = 'user_avatar_${DateTime.now().millisecondsSinceEpoch}.jpg';
-      final savedImage = await File(pickedFile.path).copy('${appDir.path}/$fileName');
+      final fileName =
+          'user_avatar_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final savedImage =
+          await File(pickedFile.path).copy('${appDir.path}/$fileName');
 
       await provider.setUserPhoto(savedImage.path);
-
-      // Requirement 6: Update Clerk profile picture via SDK
-      if (context.mounted) {
-        try {
-          final clerkAuth = ClerkAuth.of(context, listen: false);
-          if (clerkAuth.user != null) {
-            await clerkAuth.updateUserImage(savedImage);
-            if (clerkAuth.user?.imageUrl != null) {
-              await provider.setUserPhoto(clerkAuth.user!.imageUrl);
-            }
-          }
-        } catch (e) {
-          debugPrint('Clerk avatar update notice: $e');
-        }
-      }
 
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

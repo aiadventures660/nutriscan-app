@@ -5,7 +5,7 @@ import '../config/app_theme.dart';
 import '../providers/app_state_provider.dart';
 import '../services/storage_service.dart';
 import '../widgets/user_avatar_widget.dart';
-import 'clerk_auth_screen.dart';
+import 'auth_screen.dart';
 
 class UserSetupScreen extends StatefulWidget {
   final bool isFirstTime;
@@ -176,7 +176,7 @@ class _UserSetupScreenState extends State<UserSetupScreen> {
       if (mounted) {
         Navigator.of(context).pushReplacement(
           PageRouteBuilder(
-            pageBuilder: (context, anim, secAnim) => const ClerkAuthScreen(),
+            pageBuilder: (context, anim, secAnim) => const AuthScreen(),
             transitionsBuilder: (context, anim, secAnim, child) {
               return FadeTransition(
                 opacity: CurvedAnimation(parent: anim, curve: Curves.easeOutCubic),
@@ -236,7 +236,7 @@ class _UserSetupScreenState extends State<UserSetupScreen> {
       if (mounted) {
         Navigator.of(context).pushReplacement(
           PageRouteBuilder(
-            pageBuilder: (context, anim, secAnim) => const ClerkAuthScreen(),
+            pageBuilder: (context, anim, secAnim) => const AuthScreen(),
             transitionsBuilder: (context, anim, secAnim, child) => FadeTransition(
               opacity: CurvedAnimation(parent: anim, curve: Curves.easeOutCubic),
               child: child,

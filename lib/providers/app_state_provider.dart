@@ -21,11 +21,15 @@ class AppStateProvider extends ChangeNotifier {
   String _userProfileName = 'Nutrition User';
   String _userProfileEmail = '';
   String? _userPhotoPath;
-  String? _clerkUserId;
-  bool _isClerkLoggedIn = false;
+  String? _authUserId;
+  bool _isLoggedIn = false;
 
-  String? get clerkUserId => _clerkUserId;
-  bool get isClerkLoggedIn => _isClerkLoggedIn;
+  String? get authUserId => _authUserId;
+  bool get isLoggedIn => _isLoggedIn;
+
+  // Backward-compatibility aliases
+  String? get clerkUserId => _authUserId;
+  bool get isClerkLoggedIn => _isLoggedIn;
 
   // Google AI Free-Tier Model & Custom API Key
   String _selectedAiModel = 'gemini-flash-lite-latest';
@@ -92,7 +96,7 @@ class AppStateProvider extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('app_theme_mode', mode.name);
-      if (_clerkUserId != null && _clerkUserId!.isNotEmpty) {
+      if (_authUserId != null && _authUserId!.isNotEmpty) {
         ApiClient().updatePreferences({'theme': mode.name}).catchError((_) => null);
       }
     } catch (_) {}
@@ -225,7 +229,8 @@ class AppStateProvider extends ChangeNotifier {
   /// - Dashboard Nutrition Data & Hydration
   /// - User Preferences
   Future<void> restoreUserDataFromBackend({
-    required String clerkId,
+    String? authId,
+    String? clerkId,
     String? fallbackEmail,
     String? fallbackName,
     String? photoUrl,
@@ -234,11 +239,14 @@ class AppStateProvider extends ChangeNotifier {
     _isRestoringBackend = true;
 
     try {
-      _clerkUserId = clerkId;
-      _isClerkLoggedIn = true;
+      final effectiveId = authId ?? clerkId ?? '';
+      _authUserId = effectiveId;
+      _isLoggedIn = true;
 
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('clerk_user_id', clerkId);
+    await prefs.setString('auth_user_id', effectiveId);
+    await prefs.setBool('auth_is_authenticated', true);
+    await prefs.setString('clerk_user_id', effectiveId);
     await prefs.setBool('clerk_is_authenticated', true);
 
     // 1. Fetch user profile from Supabase
@@ -450,35 +458,50 @@ class AppStateProvider extends ChangeNotifier {
   notifyListeners();
 }
 
-  Future<void> linkClerkAccount({
-    required String? clerkId,
+  Future<void> linkAccount({
+    required String? authId,
     String? email,
     String? name,
     String? photoUrl,
   }) async {
-    if (clerkId == null || clerkId.isEmpty) {
-      await onClerkLogout();
+    if (authId == null || authId.isEmpty) {
+      await onLogout();
       return;
     }
 
     await restoreUserDataFromBackend(
-      clerkId: clerkId,
+      authId: authId,
+      clerkId: authId,
       fallbackEmail: email,
       fallbackName: name,
       photoUrl: photoUrl,
     );
   }
 
-  /// Synchronize active Clerk user profile across all screens
-  Future<void> syncClerkUserData({
-    required String clerkId,
+  Future<void> linkClerkAccount({
+    required String? clerkId,
+    String? email,
+    String? name,
+    String? photoUrl,
+  }) =>
+      linkAccount(
+        authId: clerkId,
+        email: email,
+        name: name,
+        photoUrl: photoUrl,
+      );
+
+  /// Synchronize active user profile across all screens
+  Future<void> syncUserData({
+    required String authId,
     required String? email,
     required String? name,
     String? photoUrl,
   }) async {
-    if (_clerkUserId != clerkId) {
+    if (_authUserId != authId) {
       await restoreUserDataFromBackend(
-        clerkId: clerkId,
+        authId: authId,
+        clerkId: authId,
         fallbackEmail: email,
         fallbackName: name,
         photoUrl: photoUrl,
@@ -508,7 +531,9 @@ class AppStateProvider extends ChangeNotifier {
       notifyListeners();
       try {
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('clerk_user_id', clerkId);
+        await prefs.setString('auth_user_id', authId);
+        await prefs.setBool('auth_is_authenticated', true);
+        await prefs.setString('clerk_user_id', authId);
         await prefs.setBool('clerk_is_authenticated', true);
         if (_userProfileEmail.isNotEmpty) {
           await prefs.setString('user_email', _userProfileEmail);
@@ -523,9 +548,22 @@ class AppStateProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> onClerkLogout() async {
-    _clerkUserId = null;
-    _isClerkLoggedIn = false;
+  Future<void> syncClerkUserData({
+    required String clerkId,
+    required String? email,
+    required String? name,
+    String? photoUrl,
+  }) =>
+      syncUserData(
+        authId: clerkId,
+        email: email,
+        name: name,
+        photoUrl: photoUrl,
+      );
+
+  Future<void> onLogout() async {
+    _authUserId = null;
+    _isLoggedIn = false;
     _history.clear();
     _mealBasket.clear();
     _currentScanData = null;
@@ -537,6 +575,8 @@ class AppStateProvider extends ChangeNotifier {
 
     try {
       final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('auth_user_id');
+      await prefs.setBool('auth_is_authenticated', false);
       await prefs.remove('clerk_user_id');
       await prefs.setBool('clerk_is_authenticated', false);
       await prefs.remove('user_name');
@@ -548,6 +588,8 @@ class AppStateProvider extends ChangeNotifier {
       ApiClient().setTokenProvider(null);
     } catch (_) {}
   }
+
+  Future<void> onClerkLogout() => onLogout();
 
   bool _isInitialized = false;
   bool get isInitialized => _isInitialized;
@@ -564,8 +606,8 @@ class AppStateProvider extends ChangeNotifier {
       _userProfileName = prefs.getString('user_name') ?? 'Nutrition User';
       _userProfileEmail = prefs.getString('user_email') ?? '';
       _userPhotoPath = prefs.getString('user_photo_path');
-      _clerkUserId = prefs.getString('clerk_user_id');
-      _isClerkLoggedIn = prefs.getBool('clerk_is_authenticated') ?? false;
+      _authUserId = prefs.getString('auth_user_id') ?? prefs.getString('clerk_user_id');
+      _isLoggedIn = prefs.getBool('auth_is_authenticated') ?? prefs.getBool('clerk_is_authenticated') ?? false;
 
       // AI Model and Custom Key configuration (with obfuscation decoding & obsolete model safety)
       _selectedAiModel =
@@ -664,7 +706,7 @@ class AppStateProvider extends ChangeNotifier {
 
       // If user is authenticated and has no local history, fetch their real saved meals from backend
       if (_history.isEmpty &&
-          _isClerkLoggedIn &&
+          _isLoggedIn &&
           ApiClient().sessionToken != null &&
           ApiClient().sessionToken!.isNotEmpty) {
         final backendMeals = await ApiClient().getMeals(limit: 50);

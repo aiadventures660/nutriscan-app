@@ -80,12 +80,12 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
 
-            <!-- Intent filters for OAuth deep linking (Clerk OAuth callback & NutriScan deep links) -->
+            <!-- Intent filters for OAuth deep linking (Supabase OAuth callback & NutriScan deep links) -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="com.clerk.flutter" android:host="callback" />
+                <data android:scheme="io.supabase.nutriscan" android:host="login-callback" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
