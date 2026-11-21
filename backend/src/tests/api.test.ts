@@ -1,4 +1,5 @@
 import assert from 'assert';
+import { randomUUID } from 'crypto';
 import { createApp } from '../app.js';
 import { db } from '../services/db.service.js';
 import { aiService } from '../services/ai.service.js';
@@ -45,7 +46,7 @@ async function runTests() {
 
     // 5. Database Service: Profile creation, retrieval, and target persistence
     console.log('Test 5: Profile CRUD & database operations');
-    const testSbUserId = 'sb_test_' + Date.now();
+    const testSbUserId = randomUUID();
     const createdProfile = await db.createProfile({
       supabaseUserId: testSbUserId,
       email: 'testuser@nutriscan.app',

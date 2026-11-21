@@ -1,11 +1,12 @@
 import assert from 'assert';
+import { randomUUID } from 'crypto';
 import { db } from '../services/db.service.js';
 
 console.log('--- RUNNING MULTI-TENANT USER ISOLATION VERIFICATION SUITE ---');
 
 async function runIsolationTests() {
-  const userA_SbId = 'sb_user_A_' + Date.now();
-  const userB_SbId = 'sb_user_B_' + Date.now();
+  const userA_SbId = randomUUID();
+  const userB_SbId = randomUUID();
 
   try {
     // 1. Create Profile for User A

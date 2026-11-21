@@ -1,11 +1,18 @@
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
-dotenv.config();
+import fs from 'fs';
+
+const stagingPath = '.env.staging';
+if (process.env.NODE_ENV === 'staging' || process.env.USE_STAGING === 'true' || (fs.existsSync(stagingPath) && !process.env.SUPABASE_URL)) {
+  dotenv.config({ path: stagingPath });
+} else {
+  dotenv.config();
+}
 
 const envSchema = z.object({
   PORT: z.string().default('4000').transform((val) => parseInt(val, 10)),
-  NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
+  NODE_ENV: z.enum(['development', 'production', 'test', 'staging']).default('development'),
   
   // Supabase Database & Auth Configuration
   SUPABASE_URL: z.string().url('SUPABASE_URL must be a valid URL').default('https://uqzmlmxqrvxkdsasakmn.supabase.co'),

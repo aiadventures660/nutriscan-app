@@ -1,4 +1,5 @@
 import assert from 'assert';
+import { randomUUID } from 'crypto';
 import { createApp } from '../app.js';
 import { db } from '../services/db.service.js';
 
@@ -36,7 +37,7 @@ async function runSupabaseAuthTests() {
 
     // 4. Fresh Supabase User Profile Creation
     console.log('Test 4: Fresh Supabase profile creation and resolution');
-    const testSbUserId = 'sb_user_' + Date.now();
+    const testSbUserId = randomUUID();
     const testEmail = `fresh_user_${Date.now()}@nutriscan.test`;
 
     const profile = await db.createProfile({
