@@ -724,9 +724,9 @@ export class DatabaseService {
 
   async getHydrationForDate(userId: string, dateStr: string): Promise<number> {
     const dayStart = new Date(dateStr);
-    dayStart.setHours(0, 0, 0, 0);
+    dayStart.setUTCHours(0, 0, 0, 0);
     const dayEnd = new Date(dateStr);
-    dayEnd.setHours(23, 59, 59, 999);
+    dayEnd.setUTCHours(23, 59, 59, 999);
 
     if (isSupabaseConfigured()) {
       try {
@@ -848,9 +848,9 @@ export class DatabaseService {
     const streakDays = profile?.streakDays || 0;
 
     const dayStart = new Date(dateStr);
-    dayStart.setHours(0, 0, 0, 0);
+    dayStart.setUTCHours(0, 0, 0, 0);
     const dayEnd = new Date(dateStr);
-    dayEnd.setHours(23, 59, 59, 999);
+    dayEnd.setUTCHours(23, 59, 59, 999);
 
     const { meals } = await this.getMeals(userId, {
       startDate: dayStart.toISOString(),
@@ -915,7 +915,7 @@ export class DatabaseService {
 
     for (let i = 6; i >= 0; i--) {
       const d = new Date(end);
-      d.setDate(d.getDate() - i);
+      d.setUTCDate(d.getUTCDate() - i);
       const iso = d.toISOString().split('T')[0];
       const s = await this.getDailySummary(userId, iso);
       summaries.push(s);

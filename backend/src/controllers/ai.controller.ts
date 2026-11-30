@@ -101,15 +101,7 @@ export class AIController {
     const rawHint = req.body.hint || req.body.foodHint;
     const foodHint = typeof rawHint === 'string' ? rawHint.trim().slice(0, 200) : undefined;
 
-    // 1. Upload image securely to Supabase Storage or local secure folder
-    const uploadResult = await storageService.uploadFoodImage(
-      userId,
-      req.file.buffer,
-      req.file.mimetype,
-      req.file.originalname
-    );
-
-    // 2. Perform AI Vision nutritional estimation
+    // Analyze first so a failed provider request does not leave an unused upload.
     const estimate = await aiService.analyzeFoodImage(
       req.file.buffer,
       req.file.mimetype,
@@ -117,8 +109,12 @@ export class AIController {
     );
     const analysis = await this.enrichWithFoodDatabase(estimate);
 
-    // Attach uploaded image URL to the result
-    analysis.imageUrl = uploadResult.url;
+    const uploadResult = await storageService.uploadFoodImage(
+      userId,
+      req.file.buffer,
+      req.file.mimetype,
+      req.file.originalname
+    );
 
     res.json({
       success: true,

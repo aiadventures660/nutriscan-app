@@ -1,21 +1,18 @@
 import dotenv from 'dotenv';
 import { z } from 'zod';
 
-import fs from 'fs';
+const defaultSupabaseUrl = 'https://uqzmlmxqrvxkdsasakmn.supabase.co';
+const useStaging = process.env.NODE_ENV === 'staging' ||
+  (process.env.NODE_ENV !== 'production' && process.env.USE_STAGING === 'true');
 
-const stagingPath = '.env.staging';
-if (process.env.NODE_ENV === 'staging' || process.env.USE_STAGING === 'true' || (fs.existsSync(stagingPath) && !process.env.SUPABASE_URL)) {
-  dotenv.config({ path: stagingPath });
-} else {
-  dotenv.config();
-}
+dotenv.config({ path: useStaging ? '.env.staging' : '.env' });
 
 const envSchema = z.object({
   PORT: z.string().default('4000').transform((val) => parseInt(val, 10)),
   NODE_ENV: z.enum(['development', 'production', 'test', 'staging']).default('development'),
   
   // Supabase Database & Auth Configuration
-  SUPABASE_URL: z.string().url('SUPABASE_URL must be a valid URL').default('https://uqzmlmxqrvxkdsasakmn.supabase.co'),
+  SUPABASE_URL: z.string().url('SUPABASE_URL must be a valid URL').default(defaultSupabaseUrl),
   SUPABASE_SERVICE_ROLE_KEY: z
     .string()
     .default(
@@ -41,4 +38,25 @@ const envSchema = z.object({
   AI_RATE_LIMIT_MAX_REQUESTS: z.string().default('50').transform((val) => parseInt(val, 10)),
 });
 
-export const env = envSchema.parse(process.env);
+export function isSupabaseServerKey(key: string): boolean {
+  if (key.startsWith('sb_secret_') && key.length > 'sb_secret_'.length) return true;
+  const parts = key.split('.');
+  if (parts.length !== 3) return false;
+  try {
+    return JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')).role === 'service_role';
+  } catch {
+    return false;
+  }
+}
+
+export const env = envSchema.parse({ ...process.env, NODE_ENV: useStaging ? 'staging' : process.env.NODE_ENV });
+
+if (useStaging) {
+  const stagingHost = new URL(env.SUPABASE_URL).hostname;
+  if (!process.env.SUPABASE_URL || stagingHost === new URL(defaultSupabaseUrl).hostname) {
+    throw new Error('Staging requires a separate SUPABASE_URL in .env.staging or the environment.');
+  }
+  if (!isSupabaseServerKey(process.env.SUPABASE_SERVICE_ROLE_KEY ?? '')) {
+    throw new Error('Staging requires its own SUPABASE_SERVICE_ROLE_KEY.');
+  }
+}
