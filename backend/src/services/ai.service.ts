@@ -13,11 +13,10 @@ CRITICAL INSTRUCTIONS:
 2. ITEM COUNT, PORTION & CALORIE CONSISTENCY:
    - itemCount must be the actual number of visible units (e.g., 1 for a single banana/apple, 5 for a bunch of 5 bananas).
    - unitName must match the item (e.g., "banana", "apple", "bowl", "slice", "portion").
-   - servingSize must accurately describe the count and weight:
-     * If 1 single item is analyzed: servingSize must be "1 medium banana (118g)" and calories must be ~105 kcal (NEVER 500+ kcal for a single banana).
-     * If a whole bunch/group is analyzed: servingSize must state "5 bananas (~590g)" and calories must be ~525 kcal (~105 kcal per banana).
+   - Nutrition values, servingSize, and unitWeightGrams must describe ONE unit only. The app multiplies per-unit values by itemCount.
+     * 1 medium banana: servingSize "1 medium banana (118g)", unitWeightGrams 118, ~105 kcal.
      * 1 medium apple (182g) is ~95 kcal, 0.5g protein, 25g carbs, 0.3g fat.
-     * Steamed white rice (180g / 1 bowl) is ~230 kcal, 4.5g protein, 50g carbs, 0.5g fat.
+     * 1 bowl of steamed white rice (180g): ~230 kcal, 4.5g protein, 50g carbs, 0.5g fat.
    - Calories, carbs, protein, and fat MUST be mathematically consistent: Total kcal ≈ (4 * protein + 4 * carbs + 9 * fat).
 3. NON-FOOD / UNRECOGNIZED ITEMS:
    - If the image does not clearly depict edible food, groceries, or beverages (e.g., dark blur, computer keyboard, screen screenshot, person, inanimate object), set:
@@ -36,13 +35,14 @@ CRITICAL INSTRUCTIONS:
      healthScore: "Moderate",
      recommendations: "Could not clearly recognize edible food in this photo. Please retake a clear, well-lit photo of your meal."
 4. Calculate standard USDA / nutritional database values for the identified food and serving size.
+5. Keep nutrition guidance neutral and age-appropriate: never recommend restrictive dieting, skipped meals, or weight-loss targets; avoid medical diagnosis and advise professional support for health conditions or specific dietary needs.
 
 Always include the following fields:
 - foodName: Specific name of the dish or food item.
 - itemCount: Estimated quantity or count (number).
 - unitName: Unit of measure (e.g. piece, slice, bowl, plate, cup, grams).
 - servingSize: Description like "1 medium apple (182g)" or "1 bowl (300g)".
-- unitWeightGrams: Total estimated weight in grams (number).
+- unitWeightGrams: Estimated weight in grams for one unit (number).
 - calories: Estimated kcal (number).
 - protein: Estimated protein in grams (number).
 - carbs: Estimated carbs in grams (number).
