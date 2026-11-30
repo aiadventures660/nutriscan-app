@@ -13,7 +13,8 @@ import {
 // In-memory store used when Supabase is not configured or fails over during local dev
 class InMemoryStore {
   profiles = new Map<string, UserProfile>(); // id -> profile
-  profilesByClerkId = new Map<string, string>(); // clerkUserId -> id
+  profilesBySupabaseId = new Map<string, string>(); // supabaseUserId -> id
+  profilesByEmail = new Map<string, string>(); // normalized email -> id
   preferences = new Map<string, UserPreferencesData>(); // userId -> prefs
   meals = new Map<string, MealRecord>(); // id -> meal
   hydrationLogs: Array<{ id: string; userId: string; amountMl: number; loggedAt: string }> = [];
@@ -24,19 +25,21 @@ const memStore = new InMemoryStore();
 
 export class DatabaseService {
   /**
-   * Fetch profile by verified Clerk user ID
+   * Fetch profile by verified Supabase Auth user UUID
    */
-  async getProfileByClerkId(clerkUserId: string): Promise<UserProfile | null> {
+  async getProfileBySupabaseId(supabaseUserId: string): Promise<UserProfile | null> {
     if (isSupabaseConfigured()) {
       try {
         const { data, error } = await getSupabase()
           .from('profiles')
           .select('*')
-          .eq('clerk_user_id', clerkUserId)
+          .eq('supabase_user_id', supabaseUserId)
           .maybeSingle();
 
         if (error) {
-          logger.warn('Supabase getProfileByClerkId error, falling back to memory store', { error });
+          if (error.code !== 'PGRST204' && error.code !== '42703') {
+            logger.warn('Supabase getProfileBySupabaseId error, falling back to memory store', { error });
+          }
         } else if (data) {
           return this.mapSupabaseProfile(data);
         }
@@ -45,7 +48,7 @@ export class DatabaseService {
       }
     }
 
-    const profileId = memStore.profilesByClerkId.get(clerkUserId);
+    const profileId = memStore.profilesBySupabaseId.get(supabaseUserId);
     if (!profileId) return null;
     return memStore.profiles.get(profileId) || null;
   }
@@ -76,10 +79,10 @@ export class DatabaseService {
   }
 
   /**
-   * Create a new user profile associated with a verified Clerk user ID
+   * Create a new user profile associated with a verified Supabase Auth user ID
    */
   async createProfile(data: {
-    clerkUserId: string;
+    supabaseUserId: string;
     email: string;
     name?: string | null;
     profileImageUrl?: string | null;
@@ -104,7 +107,7 @@ export class DatabaseService {
 
     const profile: UserProfile = {
       id,
-      clerkUserId: data.clerkUserId,
+      supabaseUserId: data.supabaseUserId,
       email: data.email,
       name: data.name || null,
       profileImageUrl: data.profileImageUrl || null,
@@ -131,47 +134,76 @@ export class DatabaseService {
 
     if (isSupabaseConfigured()) {
       try {
+        const insertPayload: Record<string, any> = {
+          id: profile.id,
+          supabase_user_id: profile.supabaseUserId,
+          clerk_user_id: `sb_${profile.supabaseUserId}`, // backwards compatibility with legacy non-null constraint
+          email: profile.email,
+          name: profile.name,
+          profile_image_url: profile.profileImageUrl,
+          age: profile.age,
+          gender: profile.gender,
+          height_cm: profile.heightCm,
+          weight_kg: profile.weightKg,
+          activity_level: profile.activityLevel,
+          goal: profile.goal,
+          target_calories: profile.targetCalories,
+          target_protein: profile.targetProtein,
+          target_carbs: profile.targetCarbs,
+          target_fat: profile.targetFat,
+          target_water_ml: profile.targetWaterMl,
+          streak_days: profile.streakDays,
+          total_scans: profile.totalScans,
+          dietary_restrictions: profile.dietaryRestrictions,
+          allergies: profile.allergies,
+          health_conditions: profile.healthConditions,
+          medications: profile.medications,
+          created_at: profile.createdAt,
+          updated_at: profile.updatedAt,
+        };
+
         const { data: inserted, error } = await getSupabase()
           .from('profiles')
-          .insert({
-            id: profile.id,
-            clerk_user_id: profile.clerkUserId,
-            email: profile.email,
-            name: profile.name,
-            profile_image_url: profile.profileImageUrl,
-            age: profile.age,
-            gender: profile.gender,
-            height_cm: profile.heightCm,
-            weight_kg: profile.weightKg,
-            activity_level: profile.activityLevel,
-            goal: profile.goal,
-            target_calories: profile.targetCalories,
-            target_protein: profile.targetProtein,
-            target_carbs: profile.targetCarbs,
-            target_fat: profile.targetFat,
-            target_water_ml: profile.targetWaterMl,
-            streak_days: profile.streakDays,
-            total_scans: profile.totalScans,
-            dietary_restrictions: profile.dietaryRestrictions,
-            allergies: profile.allergies,
-            health_conditions: profile.healthConditions,
-            medications: profile.medications,
-            created_at: profile.createdAt,
-            updated_at: profile.updatedAt,
-          })
+          .insert(insertPayload)
           .select()
           .single();
 
         if (error) {
+          if (error.code === 'PGRST204' && insertPayload.supabase_user_id) {
+            // supabase_user_id column pending migration 003 execution in Supabase SQL editor; retry without it to preserve FK integrity in PostgreSQL
+            delete insertPayload.supabase_user_id;
+            const { data: retryData, error: retryErr } = await getSupabase()
+              .from('profiles')
+              .insert(insertPayload)
+              .select()
+              .single();
+
+            if (!retryErr && retryData) {
+              await this.createUserPreferences(profile.id);
+              const mapped = this.mapSupabaseProfile(retryData);
+              mapped.supabaseUserId = profile.supabaseUserId;
+              memStore.profiles.set(profile.id, mapped);
+              if (profile.supabaseUserId) {
+                memStore.profilesBySupabaseId.set(profile.supabaseUserId, profile.id);
+              }
+              return mapped;
+            }
+          }
           if (error.code === '23505') {
-            const existing = await this.getProfileByClerkId(data.clerkUserId);
-            if (existing) return existing;
+            const existingSb = await this.getProfileBySupabaseId(data.supabaseUserId);
+            if (existingSb) return existingSb;
           }
           logger.warn('Supabase createProfile insert failed, saving in memory', { error });
         } else if (inserted) {
           // Also initialize default preferences
           await this.createUserPreferences(profile.id);
-          return this.mapSupabaseProfile(inserted);
+          const mapped = this.mapSupabaseProfile(inserted);
+          mapped.supabaseUserId = profile.supabaseUserId;
+          memStore.profiles.set(profile.id, mapped);
+          if (profile.supabaseUserId) {
+            memStore.profilesBySupabaseId.set(profile.supabaseUserId, profile.id);
+          }
+          return mapped;
         }
       } catch (err) {
         logger.warn('Supabase createProfile exception', { err });
@@ -180,7 +212,10 @@ export class DatabaseService {
 
     // Fallback store
     memStore.profiles.set(profile.id, profile);
-    memStore.profilesByClerkId.set(profile.clerkUserId, profile.id);
+    if (profile.supabaseUserId) {
+      memStore.profilesBySupabaseId.set(profile.supabaseUserId, profile.id);
+    }
+    if (profile.email) memStore.profilesByEmail.set(profile.email.toLowerCase(), profile.id);
     await this.createUserPreferences(profile.id);
     return profile;
   }
@@ -918,7 +953,8 @@ export class DatabaseService {
 
     const profile = memStore.profiles.get(userId);
     if (profile) {
-      memStore.profilesByClerkId.delete(profile.clerkUserId);
+      if (profile.supabaseUserId) memStore.profilesBySupabaseId.delete(profile.supabaseUserId);
+      if (profile.email) memStore.profilesByEmail.delete(profile.email.toLowerCase());
       memStore.profiles.delete(userId);
     }
     memStore.preferences.delete(userId);
@@ -950,6 +986,7 @@ export class DatabaseService {
     return {
       id: row.id,
       clerkUserId: row.clerk_user_id,
+      supabaseUserId: row.supabase_user_id || null,
       email: row.email,
       name: row.name,
       profileImageUrl: row.profile_image_url,

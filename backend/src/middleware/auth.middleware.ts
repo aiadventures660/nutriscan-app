@@ -1,9 +1,15 @@
 import { Response, NextFunction } from 'express';
-import { clerkClient, verifyClerkSessionToken } from '../config/clerk.js';
+import { getSupabase } from '../config/supabase.js';
 import { db } from '../services/db.service.js';
 import { AuthenticatedRequest } from '../types/index.js';
 import { logger } from '../utils/logger.js';
 
+/**
+ * Pure Supabase Authentication Middleware for NutriScan Pro.
+ * Cryptographically verifies Supabase JWT access tokens via GoTrue API,
+ * maps authenticated Supabase user UUIDs to dedicated public.profiles.id,
+ * and enforces strict multi-tenant isolation across all routes.
+ */
 export async function requireAuth(
   req: AuthenticatedRequest,
   res: Response,
@@ -30,56 +36,54 @@ export async function requireAuth(
       return;
     }
 
-    // Verify token with Clerk
-    let decodedToken;
-    try {
-      decodedToken = await verifyClerkSessionToken(token);
-    } catch (verifyError: any) {
-      logger.warn('Clerk session token verification failed', { error: verifyError?.message });
+    // Cryptographically verify token with Supabase Auth
+    const { data, error } = await getSupabase().auth.getUser(token);
+    if (error || !data?.user) {
+      logger.warn('Supabase token cryptographic verification failed', { error: error?.message });
       res.status(401).json({
         success: false,
         error: 'Unauthorized',
-        message: 'Invalid or expired session token.',
+        message: 'Invalid, expired, or revoked Supabase session token.',
       });
       return;
     }
 
-    const clerkUserId = decodedToken.sub;
-    if (!clerkUserId) {
-      res.status(401).json({
+    const sbUser = data.user;
+    const supabaseUserId = sbUser.id;
+
+    // Server-Side Verification Enforcement: Reject unverified email/password accounts
+    const isGoogleAuth =
+      sbUser.app_metadata?.providers?.includes('google') ||
+      sbUser.app_metadata?.provider === 'google';
+
+    if (!isGoogleAuth && !sbUser.email_confirmed_at && sbUser.email) {
+      logger.warn(`Access rejected for unconfirmed email: ${sbUser.email} (${supabaseUserId})`);
+      res.status(403).json({
         success: false,
-        error: 'Unauthorized',
-        message: 'Token does not contain a valid user identifier.',
+        error: 'Forbidden',
+        code: 'email_not_confirmed',
+        message: 'Please verify your email address before signing in. Check your inbox for the confirmation link.',
       });
       return;
     }
 
-    // Lookup user in database
-    let profile = await db.getProfileByClerkId(clerkUserId);
+    // 1. Direct lookup by supabase_user_id
+    let profile = await db.getProfileBySupabaseId(supabaseUserId);
 
-    // Auto-bootstrap profile if not yet in database
+    // 2. Fresh profile creation for new Supabase user
     if (!profile) {
-      logger.info(`Bootstrapping new database profile for Clerk user: ${clerkUserId}`);
-      let email = decodedToken.email as string | undefined;
-      let name: string | undefined;
-      let profileImageUrl: string | undefined;
-
-      try {
-        const clerkUser = await clerkClient.users.getUser(clerkUserId);
-        if (clerkUser) {
-          email = clerkUser.emailAddresses?.[0]?.emailAddress || email;
-          const firstName = clerkUser.firstName || '';
-          const lastName = clerkUser.lastName || '';
-          name = `${firstName} ${lastName}`.trim() || undefined;
-          profileImageUrl = clerkUser.imageUrl || undefined;
-        }
-      } catch (clerkErr) {
-        logger.warn('Could not fetch Clerk user details during bootstrap', { clerkErr });
-      }
+      logger.info(`Creating fresh profile for Supabase user: ${supabaseUserId}`);
+      const userEmail = sbUser.email || `${supabaseUserId}@user.nutriscan.app`;
+      const name =
+        sbUser.user_metadata?.full_name ||
+        sbUser.user_metadata?.name ||
+        userEmail.split('@')[0];
+      const profileImageUrl =
+        sbUser.user_metadata?.avatar_url || sbUser.user_metadata?.picture;
 
       profile = await db.createProfile({
-        clerkUserId,
-        email: email || `${clerkUserId}@user.nutriscan.app`,
+        supabaseUserId,
+        email: userEmail,
         name,
         profileImageUrl,
       });
@@ -88,9 +92,10 @@ export async function requireAuth(
     // Attach verified user to request
     req.user = {
       id: profile.id,
-      clerkUserId: profile.clerkUserId,
+      supabaseUserId,
       email: profile.email,
       name: profile.name || undefined,
+      authProvider: 'supabase',
     };
 
     next();

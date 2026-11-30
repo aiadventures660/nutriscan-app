@@ -6,11 +6,12 @@ import 'nutrition_tips_service.dart';
 
 class StorageService {
   static const String _historyKey = 'food_history';
-  static const String _tipsKey = 'nutrition_tips_v3_final_no_images'; // Final version without any images
+  static const String _tipsKey =
+      'nutrition_tips_v3_final_no_images'; // Final version without any images
   static const String _onboardingKey = 'has_seen_onboarding';
   static const String _profileSetupKey = 'has_completed_profile_setup';
-  static const String _clerkUserIdKey = 'clerk_user_id';
-  static const String _clerkAuthSessionKey = 'clerk_is_authenticated';
+  static const String _authUserIdKey = 'auth_user_id';
+  static const String _authSessionKey = 'auth_is_authenticated';
   static const String _rememberMeKey = 'auth_remember_me';
   static const String _rememberedEmailKey = 'auth_remembered_email';
 
@@ -19,13 +20,11 @@ class StorageService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final historyJson = prefs.getString(_historyKey);
-      
+
       if (historyJson == null) return [];
-      
+
       final List<dynamic> historyList = json.decode(historyJson);
-      return historyList
-          .map((item) => LoggedFoodEntry.fromJson(item))
-          .toList();
+      return historyList.map((item) => LoggedFoodEntry.fromJson(item)).toList();
     } catch (e) {
       return [];
     }
@@ -35,12 +34,12 @@ class StorageService {
     try {
       final history = await getHistory();
       history.insert(0, entry);
-      
+
       // Keep only last 100 entries
       if (history.length > 100) {
         history.removeRange(100, history.length);
       }
-      
+
       final prefs = await SharedPreferences.getInstance();
       final historyJson = json.encode(history.map((e) => e.toJson()).toList());
       await prefs.setString(_historyKey, historyJson);
@@ -65,7 +64,7 @@ class StorageService {
     try {
       final history = await getHistory();
       history.removeWhere((entry) => entry.id == id);
-      
+
       final prefs = await SharedPreferences.getInstance();
       final historyJson = json.encode(history.map((e) => e.toJson()).toList());
       await prefs.setString(_historyKey, historyJson);
@@ -87,33 +86,34 @@ class StorageService {
   Future<void> forceResetNutritionTips() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      
+
       // Get ALL keys and remove any that might contain nutrition data
       final Set<String> allKeys = prefs.getKeys();
       final List<String> keysToRemove = [];
-      
+
       for (final key in allKeys) {
         final keyLower = key.toLowerCase();
         if (keyLower.contains('tips') || keyLower.contains('nutrition_tip')) {
           keysToRemove.add(key);
         }
       }
-      
+
       // Remove all identified keys
       for (final key in keysToRemove) {
         await prefs.remove(key);
       }
-      
-      debugPrint('🧹 FORCE RESET: Removed ${keysToRemove.length} cache entries');
+
+      debugPrint(
+          '🧹 FORCE RESET: Removed ${keysToRemove.length} cache entries');
       debugPrint('🗑️ Cleared keys: ${keysToRemove.join(', ')}');
-      
     } catch (e) {
       debugPrint('⚠️ Failed to force reset: $e');
     }
   }
 
   // Nutrition tips management - uses fast local cache first to prevent UI freezing
-  Future<List<NutritionTip>> getNutritionTips({bool forceRefresh = false}) async {
+  Future<List<NutritionTip>> getNutritionTips(
+      {bool forceRefresh = false}) async {
     try {
       // Return cached tips immediately if available and no force refresh requested
       if (!forceRefresh) {
@@ -123,31 +123,33 @@ class StorageService {
           try {
             final List<dynamic> tipsList = json.decode(tipsJson);
             if (tipsList.isNotEmpty) {
-              return tipsList.map((item) => NutritionTip.fromJson(item)).toList();
+              return tipsList
+                  .map((item) => NutritionTip.fromJson(item))
+                  .toList();
             }
           } catch (_) {}
         }
       } else {
         await forceResetNutritionTips();
       }
-      
+
       // Try to get fresh tips from Gemini AI or use open-source fallback
       final freshTips = await NutritionTipsService.fetchNutritionTips(count: 6);
-      
+
       // Cache the tips locally
       final prefs = await SharedPreferences.getInstance();
       final tipsJson = json.encode(freshTips.map((t) => t.toJson()).toList());
       await prefs.setString(_tipsKey, tipsJson);
-      
+
       return freshTips;
     } catch (e) {
       debugPrint('⚠️ Failed to fetch fresh tips, using cached tips: $e');
-      
+
       // Fallback to cached tips
       try {
         final prefs = await SharedPreferences.getInstance();
         final tipsJson = prefs.getString(_tipsKey);
-        
+
         if (tipsJson != null) {
           final List<dynamic> tipsList = json.decode(tipsJson);
           return tipsList.map((item) => NutritionTip.fromJson(item)).toList();
@@ -155,7 +157,7 @@ class StorageService {
       } catch (cacheError) {
         debugPrint('⚠️ Failed to load cached tips: $cacheError');
       }
-      
+
       // Final fallback to default tips
       return _getDefaultTips();
     }
@@ -165,8 +167,9 @@ class StorageService {
   Future<List<NutritionTip>> getPersonalizedTips({int count = 3}) async {
     try {
       final history = await getHistory();
-      final recentScans = history.take(10).map((entry) => entry.scanData).toList();
-      
+      final recentScans =
+          history.take(10).map((entry) => entry.scanData).toList();
+
       return await NutritionTipsService.generatePersonalizedTips(
         recentScans,
         count: count,
@@ -178,9 +181,11 @@ class StorageService {
   }
 
   // Get tips for a specific category
-  Future<List<NutritionTip>> getCategoryTips(String category, {int count = 3}) async {
+  Future<List<NutritionTip>> getCategoryTips(String category,
+      {int count = 3}) async {
     try {
-      return await NutritionTipsService.fetchCategoryTips(category, count: count);
+      return await NutritionTipsService.fetchCategoryTips(category,
+          count: count);
     } catch (e) {
       debugPrint('⚠️ Failed to get category tips: $e');
       // Fallback to all tips filtered by category
@@ -196,7 +201,7 @@ class StorageService {
     try {
       final tips = await getNutritionTips();
       tips.add(tip);
-      
+
       final prefs = await SharedPreferences.getInstance();
       final tipsJson = json.encode(tips.map((t) => t.toJson()).toList());
       await prefs.setString(_tipsKey, tipsJson);
@@ -227,36 +232,36 @@ class StorageService {
     await prefs.setBool(_profileSetupKey, complete);
   }
 
-  // Clerk User ID & Auth Session
-  Future<String?> getClerkUserId() async {
+  // Auth User ID & Session
+  Future<String?> getAuthUserId() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_clerkUserIdKey);
+    return prefs.getString(_authUserIdKey);
   }
 
-  Future<void> setClerkUserId(String? id) async {
+  Future<void> setAuthUserId(String? id) async {
     final prefs = await SharedPreferences.getInstance();
     if (id != null) {
-      await prefs.setString(_clerkUserIdKey, id);
+      await prefs.setString(_authUserIdKey, id);
     } else {
-      await prefs.remove(_clerkUserIdKey);
+      await prefs.remove(_authUserIdKey);
     }
   }
 
-  Future<bool> isClerkAuthenticated() async {
+  Future<bool> isAuthAuthenticated() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_clerkAuthSessionKey) ?? false;
+    return prefs.getBool(_authSessionKey) ?? false;
   }
 
-  Future<void> setClerkAuthenticated(bool auth) async {
+  Future<void> setAuthAuthenticated(bool auth) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_clerkAuthSessionKey, auth);
+    await prefs.setBool(_authSessionKey, auth);
   }
 
-  // Clear Clerk Session on Logout (preserves user profile, targets, and meal history)
+  // Clear Session on Logout (preserves user profile, targets, and meal history)
   Future<void> clearAuthSession() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_clerkAuthSessionKey);
-    await prefs.remove(_clerkUserIdKey);
+    await prefs.remove(_authSessionKey);
+    await prefs.remove(_authUserIdKey);
   }
 
   // Remember Me & Saved Email
@@ -289,42 +294,48 @@ class StorageService {
       NutritionTip(
         id: '1',
         title: 'Stay Hydrated',
-        description: 'Drink at least 8 glasses of water per day to maintain proper hydration and support your metabolism.',
+        description:
+            'Drink at least 8 glasses of water per day to maintain proper hydration and support your metabolism.',
         category: 'Hydration',
         imageUrl: '', // No images - using gradients and icons instead
       ),
       NutritionTip(
         id: '2',
         title: 'Eat the Rainbow',
-        description: 'Include a variety of colorful fruits and vegetables in your diet to ensure you get diverse nutrients.',
+        description:
+            'Include a variety of colorful fruits and vegetables in your diet to ensure you get diverse nutrients.',
         category: 'Nutrition',
         imageUrl: '', // No images - using gradients and icons instead
       ),
       NutritionTip(
         id: '3',
         title: 'Portion Control',
-        description: 'Use smaller plates and listen to your hunger cues to avoid overeating.',
+        description:
+            'Use smaller plates and listen to your hunger cues to avoid overeating.',
         category: 'Portions',
         imageUrl: '', // No images - using gradients and icons instead
       ),
       NutritionTip(
         id: '4',
         title: 'Regular Meals',
-        description: 'Eat regular meals throughout the day to maintain stable blood sugar levels.',
+        description:
+            'Eat regular meals throughout the day to maintain stable blood sugar levels.',
         category: 'Timing',
         imageUrl: '', // No images - using gradients and icons instead
       ),
       NutritionTip(
         id: '5',
         title: 'Healthy Proteins',
-        description: 'Include lean proteins like fish, chicken, beans, and nuts to support muscle health and recovery.',
+        description:
+            'Include lean proteins like fish, chicken, beans, and nuts to support muscle health and recovery.',
         category: 'Protein',
         imageUrl: '', // No images - using gradients and icons instead
       ),
       NutritionTip(
         id: '6',
         title: 'Whole Grains',
-        description: 'Choose whole grains over refined grains for better fiber intake and sustained energy.',
+        description:
+            'Choose whole grains over refined grains for better fiber intake and sustained energy.',
         category: 'Carbs',
         imageUrl: '', // No images - using gradients and icons instead
       ),

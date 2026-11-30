@@ -2,14 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:clerk_flutter/clerk_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import '../providers/app_state_provider.dart';
 import '../config/app_theme.dart';
 import '../services/health_sync_service.dart';
 import '../services/storage_service.dart';
 import '../widgets/user_avatar_widget.dart';
 import '../services/api_client.dart';
-import 'clerk_auth_screen.dart';
+import '../services/supabase_auth_service.dart';
+import 'auth_screen.dart';
 import 'user_setup_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -58,18 +60,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } catch (_) {}
   }
 
-  /// Verifies active, unexpired Clerk session from live Clerk SDK state.
-  /// Never relies on local cached flags, onboarding status, or stored IDs.
-  bool _isClerkSessionActive(ClerkAuthState clerkAuth) {
-    if (clerkAuth.isNotAvailable) return false;
-    final session = clerkAuth.session;
-    final user = clerkAuth.user;
-    if (session == null || user == null) return false;
-    if (!session.isActive) return false;
-    if (session.expireAt.millisecondsSinceEpoch <= DateTime.now().millisecondsSinceEpoch) {
-      return false;
-    }
-    return true;
+  /// Verifies active, unexpired session from Supabase Auth.
+  bool _isSessionActive() {
+    return SupabaseAuthService.instance.isAuthenticated;
   }
 
   @override
@@ -199,37 +192,33 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Widget _buildHeroProfileCard(AppStateProvider provider) {
-    // Resolve real Clerk user data
-    final clerkAuth = ClerkAuth.of(context);
-    final isAuth = _isClerkSessionActive(clerkAuth);
-    final clerkUser = isAuth ? clerkAuth.user : null;
-    final clerkName = clerkUser?.firstName != null
-        ? '${clerkUser!.firstName} ${clerkUser.lastName ?? ''}'.trim()
-        : (clerkUser?.username ?? '');
-    final emails = clerkUser?.emailAddresses;
-    final clerkEmail = (emails != null && emails.isNotEmpty)
-        ? emails.first.emailAddress
-        : '';
+    final isAuth = _isSessionActive();
+    final sbUser = isAuth ? SupabaseAuthService.instance.currentUser : null;
+    final authName = sbUser?.userMetadata?['full_name'] as String? ??
+        sbUser?.userMetadata?['name'] as String? ??
+        '';
+    final authEmail = sbUser?.email ?? '';
 
-    final effectiveName = clerkName.isNotEmpty
-        ? clerkName
+    final effectiveName = authName.isNotEmpty
+        ? authName
         : (isAuth && provider.userProfileName.trim().isNotEmpty
             ? provider.userProfileName
             : (isAuth ? _userName : (provider.userProfileName.trim().isNotEmpty ? provider.userProfileName : 'Guest Explorer')));
-    final effectiveEmail = clerkEmail.isNotEmpty
-        ? clerkEmail
+    final effectiveEmail = authEmail.isNotEmpty
+        ? authEmail
         : (isAuth && provider.userProfileEmail.trim().isNotEmpty
             ? provider.userProfileEmail
             : (isAuth ? _userEmail : 'Not Signed In'));
     final effectivePhoto = (provider.userPhotoPath != null && provider.userPhotoPath!.isNotEmpty)
         ? provider.userPhotoPath
-        : clerkUser?.imageUrl;
+        : (sbUser?.userMetadata?['avatar_url'] as String? ??
+            sbUser?.userMetadata?['picture'] as String?);
 
     return GlassCard(
       padding: const EdgeInsets.all(20),
       child: Row(
         children: [
-          // Avatar with camera button connected to Clerk profile picture
+          // Avatar with camera button
           UserAvatarWidget(
             photoPath: effectivePhoto,
             userName: effectiveName,
@@ -1135,97 +1124,89 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Widget _buildDataAndPrivacyCard(AppStateProvider provider) {
-    final clerkAuth = ClerkAuth.of(context);
+    final bool isAuthenticated = _isSessionActive();
 
-    return ListenableBuilder(
-      listenable: clerkAuth,
-      builder: (context, _) {
-        final isAuthLoading = clerkAuth.isNotAvailable;
-        final bool isAuthenticated = !isAuthLoading && _isClerkSessionActive(clerkAuth);
-
-        return GlassCard(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return GlassCard(
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Row(
-                children: [
-                  Icon(Icons.shield_rounded, color: AppTheme.accentPurple, size: 20),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Data & Support',
-                    style: TextStyle(
-                      color: AppTheme.textPrimary,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.3,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-
-              // Unauthenticated Action: Log In / Sign Up
-              if (!isAuthenticated && !isAuthLoading) ...[
-                _buildActionRow(
-                  title: 'Log In / Sign Up',
-                  subtitle: 'Sign in to sync meal history and access your account',
-                  icon: Icons.login_rounded,
-                  color: AppTheme.primaryGreen,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (context) => const ClerkAuthScreen()),
-                  ),
-                ),
-                const SizedBox(height: 10),
-              ],
-
-              // Authenticated Protected Action 1: Password Management
-              if (isAuthenticated) ...[
-                _buildActionRow(
-                  title: 'Password Management',
-                  subtitle: 'Change or manage your password',
-                  icon: Icons.lock_outline_rounded,
-                  color: AppTheme.accentPurple,
-                  onTap: () => _showPasswordManagementDialog(context),
-                ),
-                const SizedBox(height: 10),
-              ],
-
-              // Recalculate Nutrition Targets Button (Always Available)
-              _buildActionRow(
-                title: 'Recalculate Nutrition Targets',
-                icon: Icons.calculate_rounded,
-                color: AppTheme.primaryGreen,
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (context) => const UserSetupScreen(isFirstTime: false)),
+              Icon(Icons.shield_rounded, color: AppTheme.accentPurple, size: 20),
+              const SizedBox(width: 8),
+              Text(
+                'Data & Support',
+                style: TextStyle(
+                  color: AppTheme.textPrimary,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.3,
                 ),
               ),
-
-              // Authenticated Protected Action 2: Clear Scan History
-              if (isAuthenticated) ...[
-                const SizedBox(height: 10),
-                _buildActionRow(
-                  title: 'Clear Scan History',
-                  icon: Icons.delete_outline_rounded,
-                  color: AppTheme.error,
-                  onTap: () => _showClearDataDialog(context, provider),
-                ),
-              ],
-
-              // Authenticated Protected Action 3: Log Out
-              if (isAuthenticated) ...[
-                const SizedBox(height: 10),
-                _buildActionRow(
-                  title: 'Log Out',
-                  icon: Icons.logout_rounded,
-                  color: AppTheme.error,
-                  onTap: () => _showLogoutDialog(context, provider),
-                ),
-              ],
             ],
           ),
-        );
-      },
+          const SizedBox(height: 14),
+
+          // Unauthenticated Action: Log In / Sign Up
+          if (!isAuthenticated) ...[
+            _buildActionRow(
+              title: 'Log In / Sign Up',
+              subtitle: 'Sign in to sync meal history and access your account',
+              icon: Icons.login_rounded,
+              color: AppTheme.primaryGreen,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(builder: (context) => const AuthScreen()),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+
+          // Authenticated Protected Action 1: Password Management
+          if (isAuthenticated) ...[
+            _buildActionRow(
+              title: 'Password Management',
+              subtitle: 'Change or manage your password',
+              icon: Icons.lock_outline_rounded,
+              color: AppTheme.accentPurple,
+              onTap: () => _showPasswordManagementDialog(context),
+            ),
+            const SizedBox(height: 10),
+          ],
+
+          // Recalculate Nutrition Targets Button (Always Available)
+          _buildActionRow(
+            title: 'Recalculate Nutrition Targets',
+            icon: Icons.calculate_rounded,
+            color: AppTheme.primaryGreen,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (context) => const UserSetupScreen(isFirstTime: false)),
+            ),
+          ),
+
+          // Authenticated Protected Action 2: Clear Scan History
+          if (isAuthenticated) ...[
+            const SizedBox(height: 10),
+            _buildActionRow(
+              title: 'Clear Scan History',
+              icon: Icons.delete_outline_rounded,
+              color: AppTheme.error,
+              onTap: () => _showClearDataDialog(context, provider),
+            ),
+          ],
+
+          // Authenticated Protected Action 3: Log Out
+          if (isAuthenticated) ...[
+            const SizedBox(height: 10),
+            _buildActionRow(
+              title: 'Log Out',
+              icon: Icons.logout_rounded,
+              color: AppTheme.error,
+              onTap: () => _showLogoutDialog(context, provider),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
@@ -1284,23 +1265,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void _showEditProfileDialog(BuildContext context, AppStateProvider provider) {
-    final clerkAuth = ClerkAuth.of(context, listen: false);
-    final clerkUser = clerkAuth.user;
-    final clerkName = clerkUser?.firstName != null
-        ? '${clerkUser!.firstName} ${clerkUser.lastName ?? ''}'.trim()
-        : (clerkUser?.username ?? '');
-    final emails = clerkUser?.emailAddresses;
-    final clerkEmail = (emails != null && emails.isNotEmpty)
-        ? emails.first.emailAddress
-        : '';
+    final isAuth = _isSessionActive();
+    final sbUser = isAuth ? SupabaseAuthService.instance.currentUser : null;
+    final authName = sbUser?.userMetadata?['full_name'] as String? ??
+        sbUser?.userMetadata?['name'] as String? ??
+        '';
+    final authEmail = sbUser?.email ?? '';
 
-    final currentName = clerkName.isNotEmpty
-        ? clerkName
+    final currentName = authName.isNotEmpty
+        ? authName
         : (provider.userProfileName.trim().isNotEmpty
             ? provider.userProfileName
             : _userName);
-    final currentEmail = clerkEmail.isNotEmpty
-        ? clerkEmail
+    final currentEmail = authEmail.isNotEmpty
+        ? authEmail
         : (provider.userProfileEmail.trim().isNotEmpty
             ? provider.userProfileEmail
             : _userEmail);
@@ -1348,7 +1326,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   child: Column(
                     children: [
                       UserAvatarWidget(
-                        photoPath: provider.userPhotoPath ?? clerkUser?.imageUrl,
+                        photoPath: provider.userPhotoPath,
                         userName: currentName,
                         radius: 34,
                         showEditBadge: true,
@@ -1419,20 +1397,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               final newName = nameCtrl.text.trim().isEmpty ? 'Nutrition User' : nameCtrl.text.trim();
                               setDialogState(() => isSaving = true);
 
-                              // 1. Update Clerk user via supported SDK methods
+                              // 1. Update user metadata
                               try {
-                                final parts = newName.split(' ');
-                                final firstName = parts.first;
-                                final lastName = parts.length > 1 ? parts.sublist(1).join(' ') : null;
-
-                                if (clerkAuth.user != null) {
-                                  await clerkAuth.updateUser(
-                                    firstName: firstName,
-                                    lastName: lastName,
+                                if (SupabaseAuthService.instance.isAuthenticated) {
+                                  await SupabaseAuthService.instance.auth.updateUser(
+                                    UserAttributes(data: {'full_name': newName}),
                                   );
                                 }
                               } catch (e) {
-                                debugPrint('Clerk updateUser error: $e');
+                                debugPrint('Supabase updateUser error: $e');
                               }
 
                               // 2. Update local state & AppStateProvider
@@ -1482,8 +1455,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void _showPasswordManagementDialog(BuildContext context) {
-    final clerkAuth = ClerkAuth.of(context, listen: false);
-    if (!_isClerkSessionActive(clerkAuth)) {
+    if (!_isSessionActive()) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Please log in to manage your password.'),
@@ -1492,8 +1464,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
       );
       return;
     }
-    final user = clerkAuth.user;
-    final hasPassword = user?.passwordEnabled ?? false;
+    final isGoogleAuth = SupabaseAuthService.instance.currentUser?.appMetadata['provider'] == 'google';
+    final hasPassword = !isGoogleAuth;
 
     final currentPassCtrl = TextEditingController();
     final newPassCtrl = TextEditingController();
@@ -1634,11 +1606,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                                 });
 
                                 try {
-                                  await clerkAuth.updateUserPassword(
-                                    currentPass,
-                                    newPass,
-                                    signOut: false,
-                                  );
+                                  await SupabaseAuthService.instance.updatePassword(newPass);
                                   if (dialogCtx.mounted) Navigator.pop(dialogCtx);
                                   if (context.mounted) {
                                     ScaffoldMessenger.of(context).showSnackBar(
@@ -1671,8 +1639,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
 
   void _showClearDataDialog(BuildContext context, AppStateProvider provider) {
-    final clerkAuth = ClerkAuth.of(context, listen: false);
-    if (!_isClerkSessionActive(clerkAuth)) {
+    if (!_isSessionActive()) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Please log in to clear your scan history.'),
@@ -1746,8 +1713,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   void _showLogoutDialog(BuildContext context, AppStateProvider provider) {
-    final clerkAuth = ClerkAuth.of(context, listen: false);
-    if (!_isClerkSessionActive(clerkAuth)) {
+    if (!_isSessionActive()) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('No active authenticated session found.'),
@@ -1802,17 +1768,23 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     onPressed: () async {
                       Navigator.pop(dialogCtx);
                       try {
-                        await ClerkAuth.of(context).signOut();
+                        await SupabaseAuthService.instance.signOut();
                       } catch (e) {
-                        debugPrint('Clerk signOut notice: $e');
+                        debugPrint('Supabase signOut notice: $e');
+                      }
+                      try {
+                        await GoogleSignIn().signOut();
+                      } catch (e) {
+                        debugPrint('Google signOut notice: $e');
                       }
                       ApiClient().setSessionToken(null);
-                      await provider.onClerkLogout();
+                      ApiClient().setTokenProvider(null);
+                      await provider.onLogout();
                       await StorageService().clearAuthSession();
                       if (!context.mounted) return;
                       Navigator.of(context).pushAndRemoveUntil(
                         MaterialPageRoute(
-                          builder: (_) => const ClerkAuthScreen(isRedirectAfterLogout: true),
+                          builder: (_) => const AuthScreen(isRedirectAfterLogout: true),
                         ),
                         (route) => false,
                       );

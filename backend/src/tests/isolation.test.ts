@@ -1,17 +1,18 @@
 import assert from 'assert';
+import { randomUUID } from 'crypto';
 import { db } from '../services/db.service.js';
 
 console.log('--- RUNNING MULTI-TENANT USER ISOLATION VERIFICATION SUITE ---');
 
 async function runIsolationTests() {
-  const userA_ClerkId = 'clerk_user_A_' + Date.now();
-  const userB_ClerkId = 'clerk_user_B_' + Date.now();
+  const userA_SbId = randomUUID();
+  const userB_SbId = randomUUID();
 
   try {
     // 1. Create Profile for User A
     console.log('1. Creating profiles for User A and User B...');
     const profileA = await db.createProfile({
-      clerkUserId: userA_ClerkId,
+      supabaseUserId: userA_SbId,
       email: 'usera@nutriscan.test',
       name: 'User A',
       targetCalories: 2000,
@@ -19,7 +20,7 @@ async function runIsolationTests() {
 
     // Create Profile for User B
     const profileB = await db.createProfile({
-      clerkUserId: userB_ClerkId,
+      supabaseUserId: userB_SbId,
       email: 'userb@nutriscan.test',
       name: 'User B',
       targetCalories: 2500,

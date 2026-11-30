@@ -5,7 +5,7 @@ Production-ready backend API service for NutriScan AI Nutrition Platform.
 ## 🚀 Tech Stack
 - **Runtime**: Node.js v22+
 - **Framework**: Express.js with TypeScript (strict mode)
-- **Authentication**: Clerk Backend SDK (`@clerk/backend`) verifying JWT session tokens
+- **Authentication**: Supabase Auth (GoTrue JWT verification with cryptographic signature checks)
 - **Database**: Supabase PostgreSQL with Row Level Security (RLS) & Triggers
 - **Storage**: Supabase Storage (`food-images`, `user-avatars`) with local disk fallback
 - **AI Vision**: Google Gemini Multimodal Vision API (`@google/generative-ai`)
@@ -19,8 +19,6 @@ Production-ready backend API service for NutriScan AI Nutrition Platform.
 |---|---|---|
 | `PORT` | Listening HTTP port | `4000` |
 | `NODE_ENV` | Environment (`development`, `production`, `test`) | `production` |
-| `CLERK_PUBLISHABLE_KEY` | Clerk Publishable Key | `pk_test_...` |
-| `CLERK_SECRET_KEY` | Clerk Secret Key | `sk_test_...` |
 | `SUPABASE_URL` | Supabase Project URL | `https://xyz.supabase.co` |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase Service Role Key (bypasses RLS) | `eyJhbGciOi...` |
 | `SUPABASE_STORAGE_BUCKET` | Food images bucket name | `food-images` |
@@ -49,7 +47,7 @@ Production-ready backend API service for NutriScan AI Nutrition Platform.
 
 ## 📡 API Endpoints Reference
 
-All endpoints (except `/health` and `/`) require an `Authorization: Bearer <clerk_session_token>` header.
+All endpoints (except `/health` and `/`) require an `Authorization: Bearer <supabase_jwt_token>` header.
 
 ### 1. Health & Root
 - `GET /health`: Health check and uptime monitor.
@@ -85,7 +83,7 @@ AI estimates identify food and portion size. Matched USDA nutrient amounts are s
 
 ### 6. User Account & GDPR (`/api/v1/user`)
 - `GET /export`: Download complete user data bundle (JSON).
-- `DELETE /account`: Permanently delete profile, history, preferences, and Clerk account.
+- `DELETE /account`: Permanently delete profile, history, preferences, and Supabase auth account.
 - `GET /favorites`: Get favorite meals.
 - `POST /favorites`: Add favorite meal.
 - `DELETE /favorites/:id`: Remove favorite meal.
@@ -99,8 +97,6 @@ AI estimates identify food and portion size. Matched USDA nutrient amounts are s
 2. In the Render Dashboard, click **New +** -> **Blueprint**.
 3. Select your repository. Render will automatically detect `backend/render.yaml`.
 4. Enter your secret environment variables:
-   - `CLERK_PUBLISHABLE_KEY`
-   - `CLERK_SECRET_KEY`
    - `SUPABASE_URL`
    - `SUPABASE_SERVICE_ROLE_KEY`
    - `GEMINI_API_KEY`

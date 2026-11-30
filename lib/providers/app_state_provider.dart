@@ -21,11 +21,11 @@ class AppStateProvider extends ChangeNotifier {
   String _userProfileName = 'Nutrition User';
   String _userProfileEmail = '';
   String? _userPhotoPath;
-  String? _clerkUserId;
-  bool _isClerkLoggedIn = false;
+  String? _authUserId;
+  bool _isLoggedIn = false;
 
-  String? get clerkUserId => _clerkUserId;
-  bool get isClerkLoggedIn => _isClerkLoggedIn;
+  String? get authUserId => _authUserId;
+  bool get isLoggedIn => _isLoggedIn;
 
   // Google AI Free-Tier Model & Custom API Key
   String _selectedAiModel = 'gemini-flash-lite-latest';
@@ -92,8 +92,9 @@ class AppStateProvider extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('app_theme_mode', mode.name);
-      if (_clerkUserId != null && _clerkUserId!.isNotEmpty) {
-        ApiClient().updatePreferences({'theme': mode.name}).catchError((_) => null);
+      if (_authUserId != null && _authUserId!.isNotEmpty) {
+        ApiClient()
+            .updatePreferences({'theme': mode.name}).catchError((_) => null);
       }
     } catch (_) {}
   }
@@ -225,7 +226,7 @@ class AppStateProvider extends ChangeNotifier {
   /// - Dashboard Nutrition Data & Hydration
   /// - User Preferences
   Future<void> restoreUserDataFromBackend({
-    required String clerkId,
+    String? authId,
     String? fallbackEmail,
     String? fallbackName,
     String? photoUrl,
@@ -234,251 +235,254 @@ class AppStateProvider extends ChangeNotifier {
     _isRestoringBackend = true;
 
     try {
-      _clerkUserId = clerkId;
-      _isClerkLoggedIn = true;
+      final effectiveId = authId ?? '';
+      _authUserId = effectiveId;
+      _isLoggedIn = true;
 
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('clerk_user_id', clerkId);
-    await prefs.setBool('clerk_is_authenticated', true);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('auth_user_id', effectiveId);
+      await prefs.setBool('auth_is_authenticated', true);
 
-    // 1. Fetch user profile from Supabase
-    try {
-      final res = await ApiClient().getProfile();
-      if (res != null && res['data'] != null) {
-        final profile = res['data'] as Map<String, dynamic>;
-        final pName = profile['name'] as String?;
-        if (pName != null && pName.trim().isNotEmpty) {
-          _userProfileName = pName.trim();
-        } else if (fallbackName != null && fallbackName.trim().isNotEmpty) {
-          _userProfileName = fallbackName.trim();
-        }
+      // 1. Fetch user profile from Supabase
+      try {
+        final res = await ApiClient().getProfile();
+        if (res != null && res['data'] != null) {
+          final profile = res['data'] as Map<String, dynamic>;
+          final pName = profile['name'] as String?;
+          if (pName != null && pName.trim().isNotEmpty) {
+            _userProfileName = pName.trim();
+          } else if (fallbackName != null && fallbackName.trim().isNotEmpty) {
+            _userProfileName = fallbackName.trim();
+          }
 
-        final pEmail = profile['email'] as String?;
-        if (pEmail != null && pEmail.trim().isNotEmpty) {
-          _userProfileEmail = pEmail.trim();
-        } else if (fallbackEmail != null && fallbackEmail.trim().isNotEmpty) {
-          _userProfileEmail = fallbackEmail.trim();
-        }
+          final pEmail = profile['email'] as String?;
+          if (pEmail != null && pEmail.trim().isNotEmpty) {
+            _userProfileEmail = pEmail.trim();
+          } else if (fallbackEmail != null && fallbackEmail.trim().isNotEmpty) {
+            _userProfileEmail = fallbackEmail.trim();
+          }
 
-        final pPhoto = (profile['profileImageUrl'] ?? profile['avatarUrl']) as String?;
-        if (pPhoto != null && pPhoto.trim().isNotEmpty) {
-          _userPhotoPath = pPhoto.trim();
-        } else if (photoUrl != null && photoUrl.trim().isNotEmpty) {
-          _userPhotoPath = photoUrl.trim();
-        }
+          final pPhoto =
+              (profile['profileImageUrl'] ?? profile['avatarUrl']) as String?;
+          if (pPhoto != null && pPhoto.trim().isNotEmpty) {
+            _userPhotoPath = pPhoto.trim();
+          } else if (photoUrl != null && photoUrl.trim().isNotEmpty) {
+            _userPhotoPath = photoUrl.trim();
+          }
 
-        if (profile['age'] != null) {
-          _userAge = (profile['age'] as num).toInt();
-        }
-        if (profile['gender'] != null) {
-          _userGender = _formatEnumString(profile['gender'].toString());
-        }
-        if (profile['heightCm'] != null) {
-          _userHeightCm = (profile['heightCm'] as num).toDouble();
-        }
-        if (profile['weightKg'] != null) {
-          _userWeightKg = (profile['weightKg'] as num).toDouble();
-        }
-        if (profile['activityLevel'] != null) {
-          _userActivityLevel = _formatEnumString(profile['activityLevel'].toString());
-        }
-        if (profile['goal'] != null) {
-          _userGoal = _formatEnumString(profile['goal'].toString());
-        }
+          if (profile['age'] != null) {
+            _userAge = (profile['age'] as num).toInt();
+          }
+          if (profile['gender'] != null) {
+            _userGender = _formatEnumString(profile['gender'].toString());
+          }
+          if (profile['heightCm'] != null) {
+            _userHeightCm = (profile['heightCm'] as num).toDouble();
+          }
+          if (profile['weightKg'] != null) {
+            _userWeightKg = (profile['weightKg'] as num).toDouble();
+          }
+          if (profile['activityLevel'] != null) {
+            _userActivityLevel =
+                _formatEnumString(profile['activityLevel'].toString());
+          }
+          if (profile['goal'] != null) {
+            _userGoal = _formatEnumString(profile['goal'].toString());
+          }
 
-        if (profile['targetCalories'] != null) {
-          _calorieTarget = (profile['targetCalories'] as num).toDouble();
-        }
-        if (profile['targetProtein'] != null) {
-          _proteinTarget = (profile['targetProtein'] as num).toDouble();
-        }
-        if (profile['targetCarbs'] != null) {
-          _carbsTarget = (profile['targetCarbs'] as num).toDouble();
-        }
-        if (profile['targetFat'] != null) {
-          _fatTarget = (profile['targetFat'] as num).toDouble();
-        }
-        if (profile['targetWaterMl'] != null) {
-          // Keep target water synced
-        }
+          if (profile['targetCalories'] != null) {
+            _calorieTarget = (profile['targetCalories'] as num).toDouble();
+          }
+          if (profile['targetProtein'] != null) {
+            _proteinTarget = (profile['targetProtein'] as num).toDouble();
+          }
+          if (profile['targetCarbs'] != null) {
+            _carbsTarget = (profile['targetCarbs'] as num).toDouble();
+          }
+          if (profile['targetFat'] != null) {
+            _fatTarget = (profile['targetFat'] as num).toDouble();
+          }
+          if (profile['targetWaterMl'] != null) {
+            // Keep target water synced
+          }
 
-        // Persist restored profile and targets to local SharedPreferences
-        await prefs.setString('user_name', _userProfileName);
-        await prefs.setString('user_email', _userProfileEmail);
-        if (_userPhotoPath != null) {
-          await prefs.setString('user_photo_path', _userPhotoPath!);
-        }
-        await prefs.setInt('user_age', _userAge);
-        await prefs.setString('user_gender', _userGender);
-        await prefs.setDouble('user_height_cm', _userHeightCm);
-        await prefs.setDouble('user_weight_kg', _userWeightKg);
-        await prefs.setString('user_activity_level', _userActivityLevel);
-        await prefs.setString('user_goal', _userGoal);
-        await prefs.setDouble('target_calories', _calorieTarget);
-        await prefs.setDouble('target_protein', _proteinTarget);
-        await prefs.setDouble('target_carbs', _carbsTarget);
-        await prefs.setDouble('target_fat', _fatTarget);
-      } else {
-        // If profile does not exist on backend yet (brand new account), sync initial onboarding data once
-        if (fallbackName != null && fallbackName.isNotEmpty) {
-          _userProfileName = fallbackName;
-        }
-        if (fallbackEmail != null && fallbackEmail.isNotEmpty) {
-          _userProfileEmail = fallbackEmail;
-        }
-        if (photoUrl != null && photoUrl.isNotEmpty) {
-          _userPhotoPath = photoUrl;
-        }
+          // Persist restored profile and targets to local SharedPreferences
+          await prefs.setString('user_name', _userProfileName);
+          await prefs.setString('user_email', _userProfileEmail);
+          if (_userPhotoPath != null) {
+            await prefs.setString('user_photo_path', _userPhotoPath!);
+          }
+          await prefs.setInt('user_age', _userAge);
+          await prefs.setString('user_gender', _userGender);
+          await prefs.setDouble('user_height_cm', _userHeightCm);
+          await prefs.setDouble('user_weight_kg', _userWeightKg);
+          await prefs.setString('user_activity_level', _userActivityLevel);
+          await prefs.setString('user_goal', _userGoal);
+          await prefs.setDouble('target_calories', _calorieTarget);
+          await prefs.setDouble('target_protein', _proteinTarget);
+          await prefs.setDouble('target_carbs', _carbsTarget);
+          await prefs.setDouble('target_fat', _fatTarget);
+        } else {
+          // If profile does not exist on backend yet (brand new account), sync initial onboarding data once
+          if (fallbackName != null && fallbackName.isNotEmpty) {
+            _userProfileName = fallbackName;
+          }
+          if (fallbackEmail != null && fallbackEmail.isNotEmpty) {
+            _userProfileEmail = fallbackEmail;
+          }
+          if (photoUrl != null && photoUrl.isNotEmpty) {
+            _userPhotoPath = photoUrl;
+          }
 
-        ApiClient().syncOnboardingProfile({
-          'name': _userProfileName,
-          'age': _userAge,
-          'gender': _userGender,
-          'heightCm': _userHeightCm,
-          'weightKg': _userWeightKg,
-          'goal': _userGoal,
-          'activityLevel': _userActivityLevel,
-          'targetCalories': _calorieTarget,
-          'targetProtein': _proteinTarget,
-          'targetCarbs': _carbsTarget,
-          'targetFat': _fatTarget,
-          'targetWaterMl': _waterTargetMl,
-        }).catchError((_) => null);
+          ApiClient().syncOnboardingProfile({
+            'name': _userProfileName,
+            'age': _userAge,
+            'gender': _userGender,
+            'heightCm': _userHeightCm,
+            'weightKg': _userWeightKg,
+            'goal': _userGoal,
+            'activityLevel': _userActivityLevel,
+            'targetCalories': _calorieTarget,
+            'targetProtein': _proteinTarget,
+            'targetCarbs': _carbsTarget,
+            'targetFat': _fatTarget,
+            'targetWaterMl': _waterTargetMl,
+          }).catchError((_) => null);
+        }
+      } catch (e) {
+        debugPrint('restoreUserDataFromBackend (profile) error: $e');
       }
-    } catch (e) {
-      debugPrint('restoreUserDataFromBackend (profile) error: $e');
-    }
 
-    // 2. Fetch user meals from Supabase
-    try {
-      final backendMeals = await ApiClient().getMeals(limit: 100);
-      if (backendMeals != null) {
-        _history.clear();
-        final List<LoggedFoodEntry> restoredEntries = [];
+      // 2. Fetch user meals from Supabase
+      try {
+        final backendMeals = await ApiClient().getMeals(limit: 100);
+        if (backendMeals != null) {
+          _history.clear();
+          final List<LoggedFoodEntry> restoredEntries = [];
 
-        for (final m in backendMeals) {
-          final mealMap = m as Map<String, dynamic>;
-          final cal = (mealMap['calories'] as num?)?.toDouble() ?? 0;
-          final p = (mealMap['protein'] as num?)?.toDouble() ?? 0;
-          final c = (mealMap['carbs'] as num?)?.toDouble() ?? 0;
-          final f = (mealMap['fat'] as num?)?.toDouble() ?? 0;
-          final foodName = mealMap['name'] as String? ?? 'Meal';
-          final mealType = mealMap['mealType'] as String? ?? 'Snack';
-          final loggedAt =
-              DateTime.tryParse(mealMap['loggedAt'] as String? ?? '') ??
-                  DateTime.now();
+          for (final m in backendMeals) {
+            final mealMap = m as Map<String, dynamic>;
+            final cal = (mealMap['calories'] as num?)?.toDouble() ?? 0;
+            final p = (mealMap['protein'] as num?)?.toDouble() ?? 0;
+            final c = (mealMap['carbs'] as num?)?.toDouble() ?? 0;
+            final f = (mealMap['fat'] as num?)?.toDouble() ?? 0;
+            final foodName = mealMap['name'] as String? ?? 'Meal';
+            final mealType = mealMap['mealType'] as String? ?? 'Snack';
+            final loggedAt =
+                DateTime.tryParse(mealMap['loggedAt'] as String? ?? '') ??
+                    DateTime.now();
 
-          final scan = ScanData(
-            foodName: foodName,
-            nutritionInfo:
-                'Calories: ${cal.round()} kcal, Protein: ${p.round()}g, Carbs: ${c.round()}g, Fat: ${f.round()}g',
-            healthScore: mealMap['healthScore'] as String? ?? 'Good',
-            recommendations: mealMap['recommendations'] as String? ?? '',
-            vitaminsAndMinerals: const [],
-            imagePath: mealMap['imageUrl'] as String? ?? '',
-            timestamp: loggedAt,
-            novaGroup: (mealMap['novaGroup'] as num?)?.toInt() ?? 1,
-          );
+            final scan = ScanData(
+              foodName: foodName,
+              nutritionInfo:
+                  'Calories: ${cal.round()} kcal, Protein: ${p.round()}g, Carbs: ${c.round()}g, Fat: ${f.round()}g',
+              healthScore: mealMap['healthScore'] as String? ?? 'Good',
+              recommendations: mealMap['recommendations'] as String? ?? '',
+              vitaminsAndMinerals: const [],
+              imagePath: mealMap['imageUrl'] as String? ?? '',
+              timestamp: loggedAt,
+              novaGroup: (mealMap['novaGroup'] as num?)?.toInt() ?? 1,
+            );
 
-          final entry = LoggedFoodEntry(
-            id: mealMap['id'] as String? ??
-                loggedAt.millisecondsSinceEpoch.toString(),
-            scanData: scan,
-            timestamp: loggedAt,
-            parsedNutrition: ParsedNutritionValues(
-              calories: cal,
-              protein: p,
-              carbs: c,
-              fat: f,
-            ),
-            mealType: mealType,
-          );
+            final entry = LoggedFoodEntry(
+              id: mealMap['id'] as String? ??
+                  loggedAt.millisecondsSinceEpoch.toString(),
+              scanData: scan,
+              timestamp: loggedAt,
+              parsedNutrition: ParsedNutritionValues(
+                calories: cal,
+                protein: p,
+                carbs: c,
+                fat: f,
+              ),
+              mealType: mealType,
+            );
 
-          restoredEntries.add(entry);
+            restoredEntries.add(entry);
+          }
+
+          _history.addAll(restoredEntries);
+          await _storageService.saveAllHistory(_history);
         }
-
-        _history.addAll(restoredEntries);
-        await _storageService.saveAllHistory(_history);
+      } catch (e) {
+        debugPrint('restoreUserDataFromBackend (meals) error: $e');
       }
-    } catch (e) {
-      debugPrint('restoreUserDataFromBackend (meals) error: $e');
-    }
 
-    // 3. Fetch daily summary and hydration
-    try {
-      final now = DateTime.now();
-      final todayStr =
-          '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-      final summaryRes = await ApiClient().getDailySummary(todayStr);
-      if (summaryRes != null && summaryRes['data'] != null) {
-        final data = summaryRes['data'] as Map<String, dynamic>;
-        if (data['totalWaterMl'] != null) {
-          _waterIntakeMl = (data['totalWaterMl'] as num).toInt();
-          final todayKey = 'water_${now.year}_${now.month}_${now.day}';
-          await prefs.setInt(todayKey, _waterIntakeMl);
-        }
-      }
-    } catch (e) {
-      debugPrint('restoreUserDataFromBackend (hydration) error: $e');
-    }
-
-    // 4. Fetch preferences
-    try {
-      final prefsRes = await ApiClient().getPreferences();
-      if (prefsRes != null && prefsRes['data'] != null) {
-        final pData = prefsRes['data'] as Map<String, dynamic>;
-        if (pData['theme'] != null) {
-          final theme = pData['theme'] as String;
-          if (theme == 'dark') {
-            _themeMode = ThemeMode.dark;
-            AppTheme.setDarkMode(true);
-          } else if (theme == 'system') {
-            _themeMode = ThemeMode.system;
-          } else {
-            _themeMode = ThemeMode.light;
-            AppTheme.setDarkMode(false);
+      // 3. Fetch daily summary and hydration
+      try {
+        final now = DateTime.now();
+        final todayStr =
+            '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+        final summaryRes = await ApiClient().getDailySummary(todayStr);
+        if (summaryRes != null && summaryRes['data'] != null) {
+          final data = summaryRes['data'] as Map<String, dynamic>;
+          if (data['totalWaterMl'] != null) {
+            _waterIntakeMl = (data['totalWaterMl'] as num).toInt();
+            final todayKey = 'water_${now.year}_${now.month}_${now.day}';
+            await prefs.setInt(todayKey, _waterIntakeMl);
           }
         }
+      } catch (e) {
+        debugPrint('restoreUserDataFromBackend (hydration) error: $e');
       }
-    } catch (e) {
-      debugPrint('restoreUserDataFromBackend (preferences) error: $e');
+
+      // 4. Fetch preferences
+      try {
+        final prefsRes = await ApiClient().getPreferences();
+        if (prefsRes != null && prefsRes['data'] != null) {
+          final pData = prefsRes['data'] as Map<String, dynamic>;
+          if (pData['theme'] != null) {
+            final theme = pData['theme'] as String;
+            if (theme == 'dark') {
+              _themeMode = ThemeMode.dark;
+              AppTheme.setDarkMode(true);
+            } else if (theme == 'system') {
+              _themeMode = ThemeMode.system;
+            } else {
+              _themeMode = ThemeMode.light;
+              AppTheme.setDarkMode(false);
+            }
+          }
+        }
+      } catch (e) {
+        debugPrint('restoreUserDataFromBackend (preferences) error: $e');
+      }
+    } finally {
+      _isRestoringBackend = false;
     }
-  } finally {
-    _isRestoringBackend = false;
+
+    notifyListeners();
   }
 
-  notifyListeners();
-}
-
-  Future<void> linkClerkAccount({
-    required String? clerkId,
+  Future<void> linkAccount({
+    required String? authId,
     String? email,
     String? name,
     String? photoUrl,
   }) async {
-    if (clerkId == null || clerkId.isEmpty) {
-      await onClerkLogout();
+    if (authId == null || authId.isEmpty) {
+      await onLogout();
       return;
     }
 
     await restoreUserDataFromBackend(
-      clerkId: clerkId,
+      authId: authId,
       fallbackEmail: email,
       fallbackName: name,
       photoUrl: photoUrl,
     );
   }
 
-  /// Synchronize active Clerk user profile across all screens
-  Future<void> syncClerkUserData({
-    required String clerkId,
+  /// Synchronize active user profile across all screens
+  Future<void> syncUserData({
+    required String authId,
     required String? email,
     required String? name,
     String? photoUrl,
   }) async {
-    if (_clerkUserId != clerkId) {
+    if (_authUserId != authId) {
       await restoreUserDataFromBackend(
-        clerkId: clerkId,
+        authId: authId,
         fallbackEmail: email,
         fallbackName: name,
         photoUrl: photoUrl,
@@ -508,8 +512,8 @@ class AppStateProvider extends ChangeNotifier {
       notifyListeners();
       try {
         final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('clerk_user_id', clerkId);
-        await prefs.setBool('clerk_is_authenticated', true);
+        await prefs.setString('auth_user_id', authId);
+        await prefs.setBool('auth_is_authenticated', true);
         if (_userProfileEmail.isNotEmpty) {
           await prefs.setString('user_email', _userProfileEmail);
         }
@@ -523,9 +527,9 @@ class AppStateProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> onClerkLogout() async {
-    _clerkUserId = null;
-    _isClerkLoggedIn = false;
+  Future<void> onLogout() async {
+    _authUserId = null;
+    _isLoggedIn = false;
     _history.clear();
     _mealBasket.clear();
     _currentScanData = null;
@@ -537,8 +541,8 @@ class AppStateProvider extends ChangeNotifier {
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.remove('clerk_user_id');
-      await prefs.setBool('clerk_is_authenticated', false);
+      await prefs.remove('auth_user_id');
+      await prefs.setBool('auth_is_authenticated', false);
       await prefs.remove('user_name');
       await prefs.remove('user_email');
       await prefs.remove('user_photo_path');
@@ -564,8 +568,8 @@ class AppStateProvider extends ChangeNotifier {
       _userProfileName = prefs.getString('user_name') ?? 'Nutrition User';
       _userProfileEmail = prefs.getString('user_email') ?? '';
       _userPhotoPath = prefs.getString('user_photo_path');
-      _clerkUserId = prefs.getString('clerk_user_id');
-      _isClerkLoggedIn = prefs.getBool('clerk_is_authenticated') ?? false;
+      _authUserId = prefs.getString('auth_user_id');
+      _isLoggedIn = prefs.getBool('auth_is_authenticated') ?? false;
 
       // AI Model and Custom Key configuration (with obfuscation decoding & obsolete model safety)
       _selectedAiModel =
@@ -664,7 +668,7 @@ class AppStateProvider extends ChangeNotifier {
 
       // If user is authenticated and has no local history, fetch their real saved meals from backend
       if (_history.isEmpty &&
-          _isClerkLoggedIn &&
+          _isLoggedIn &&
           ApiClient().sessionToken != null &&
           ApiClient().sessionToken!.isNotEmpty) {
         final backendMeals = await ApiClient().getMeals(limit: 50);

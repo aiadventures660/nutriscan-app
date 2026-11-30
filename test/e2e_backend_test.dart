@@ -23,14 +23,14 @@ void main() {
         reason: 'defaultBackendUrl must default to productionBackendUrl',
       );
       expect(
-        ApiConfig.clerkPublishableKey,
+        ApiConfig.supabaseUrl,
         isNotEmpty,
-        reason: 'Clerk publishable key must be configured',
+        reason: 'Supabase URL must be configured',
       );
       expect(
-        ApiConfig.clerkApplicationId,
-        equals('app_3MFQeKduTlDlvScWQinKnELN9cx'),
-        reason: 'Clerk Application ID must match registered app',
+        ApiConfig.supabaseAnonKey,
+        isNotEmpty,
+        reason: 'Supabase anon publishable key must be configured',
       );
     });
 

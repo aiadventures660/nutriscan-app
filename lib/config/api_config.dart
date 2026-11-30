@@ -49,19 +49,29 @@ class ApiConfig {
   static String? customApiKey;
   static String activeModel = 'gemini-flash-lite-latest';
 
-  // Clerk Authentication Configuration
-  static const String clerkPublishableKey = String.fromEnvironment(
-    'CLERK_PUBLISHABLE_KEY',
-    defaultValue:
-        'pk_test_YnVyc3Rpbmctc3RvcmstODM5Mi5jbGVyay5hY2NvdW50cy5kZXYk',
+  // Supabase Authentication & Database Configuration
+  static const String supabaseUrl = String.fromEnvironment(
+    'SUPABASE_URL',
+    defaultValue: 'https://uqzmlmxqrvxkdsasakmn.supabase.co',
   );
-  static const String clerkApplicationId = 'app_3MFQeKduTlDlvScWQinKnELN9cx';
+  static const String supabaseAnonKey = String.fromEnvironment(
+    'SUPABASE_ANON_KEY',
+    defaultValue: 'sb_publishable_AlmhdY2HAGXC5wf51YUW7w_ZWuhO4GK',
+  );
+
+  // Google OAuth Configuration
+  // Web Client ID used as serverClientId for native Google Sign-In with Supabase Auth.
+  // Can be configured via --dart-define=GOOGLE_WEB_CLIENT_ID=...
+  static const String googleWebClientId = String.fromEnvironment(
+    'GOOGLE_WEB_CLIENT_ID',
+    defaultValue: '832615524845-o0v5ne9cpjo1ttcl5u3ffv78sfrm113p.apps.googleusercontent.com',
+  );
 
   // Production Render URL default
   static const String productionBackendUrl =
       'https://nutriscan-backend-3sl6.onrender.com/api/v1';
 
-  // Backend API Configuration (Node + Express + Supabase + Clerk)
+  // Backend API Configuration (Node + Express + Supabase Auth)
   // Connects directly to deployed live Render HTTPS backend by default.
   static const String defaultBackendUrl = String.fromEnvironment(
     'BACKEND_URL',
