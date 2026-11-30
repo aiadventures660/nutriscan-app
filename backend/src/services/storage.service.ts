@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { getSupabase, isSupabaseConfigured } from '../config/supabase.js';
-import { env } from '../config/env.js';
+import { env, isSupabaseServerKey } from '../config/env.js';
 import { logger } from '../utils/logger.js';
 
 const LOCAL_UPLOADS_DIR = path.resolve(process.cwd(), 'uploads');
@@ -23,13 +23,14 @@ export class StorageService {
     const ext = this.getExtensionFromMime(mimeType) || 'jpg';
     const filename = `${userId}/${Date.now()}_${randomUUID()}.${ext}`;
 
-    if (isSupabaseConfigured()) {
+    const requiresPrivateStorage = env.NODE_ENV === 'production' || env.NODE_ENV === 'staging';
+    if (isSupabaseConfigured() && (!requiresPrivateStorage || isSupabaseServerKey(env.SUPABASE_SERVICE_ROLE_KEY))) {
       try {
         const { data, error } = await getSupabase().storage
           .from(env.SUPABASE_STORAGE_BUCKET)
           .upload(filename, buffer, {
             contentType: mimeType,
-            upsert: true,
+            upsert: false,
           });
 
         if (!error && data) {
@@ -45,19 +46,22 @@ export class StorageService {
             };
           }
 
-          const { data: publicUrlData } = getSupabase().storage
+          const { error: cleanupError } = await getSupabase().storage
             .from(env.SUPABASE_STORAGE_BUCKET)
-            .getPublicUrl(filename);
-
-          return {
-            url: publicUrlData.publicUrl,
-            storagePath: filename,
-          };
+            .remove([filename]);
+          if (cleanupError) {
+            logger.error('Failed to remove unsigned food upload', { storagePath: filename, cleanupError });
+          }
+          logger.warn('Could not sign food upload', { signedError });
         }
-        logger.warn('Supabase storage upload failed, saving locally', { error });
+        if (error) logger.warn('Supabase food upload failed', { error });
       } catch (err) {
-        logger.warn('Supabase storage exception, saving locally', { err });
+        logger.warn('Supabase food storage exception', { err });
       }
+    }
+
+    if (requiresPrivateStorage) {
+      throw Object.assign(new Error('Private food image storage is unavailable.'), { status: 503 });
     }
 
     // Local file storage fallback
@@ -210,6 +214,35 @@ export class StorageService {
       logger.warn('Failed to batch generate signed URLs', { err });
     }
     return map;
+  }
+
+  /** Delete only the food objects within this authenticated profile's folder. */
+  async deleteUserFoodImages(userId: string): Promise<void> {
+    if (!isSupabaseConfigured() || !isSupabaseServerKey(env.SUPABASE_SERVICE_ROLE_KEY)) {
+      if (env.NODE_ENV === 'production' || env.NODE_ENV === 'staging') {
+        throw Object.assign(new Error('Private food image storage is unavailable.'), { status: 503 });
+      }
+      return;
+    }
+
+    const bucket = getSupabase().storage.from(env.SUPABASE_STORAGE_BUCKET);
+    const limit = 100;
+    let offset = 0;
+    for (;;) {
+      const { data, error } = await bucket.list(userId, { limit, offset, sortBy: { column: 'name', order: 'asc' } });
+      if (error) throw error;
+      const paths = data
+        .filter((item) => item.id && /^[^/\\]+$/.test(item.name) && item.name !== '.' && item.name !== '..')
+        .map((item) => `${userId}/${item.name}`);
+      if (paths.length) {
+        const { data: removed, error: removeError } = await bucket.remove(paths);
+        if (removeError) throw removeError;
+        if (removed.length !== paths.length) throw new Error('Could not confirm removal of all listed food images.');
+      }
+      if (data.length < limit) return;
+      // Removed entries shift subsequent items. Skip only entries we did not remove.
+      offset += data.length - paths.length;
+    }
   }
 
   private getExtensionFromMime(mimeType: string): string {

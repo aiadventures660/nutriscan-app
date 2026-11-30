@@ -99,9 +99,9 @@ export class AIService {
     env.GEMINI_MODEL,
   ];
 
-  constructor() {
-    if (env.GEMINI_API_KEY && env.GEMINI_API_KEY.length > 5) {
-      this.genAI = new GoogleGenerativeAI(env.GEMINI_API_KEY);
+  constructor(apiKey = env.GEMINI_API_KEY) {
+    if (apiKey.length > 5) {
+      this.genAI = new GoogleGenerativeAI(apiKey);
     }
   }
 
@@ -140,7 +140,7 @@ export class AIService {
           );
 
           const rawText = response.response.text();
-          const parsed = this.parseAIResponse(rawText);
+          const parsed = this.parseAIResponse(rawText, 'image');
           if (parsed) {
             logger.info(`Successfully analyzed food image with ${modelName}`);
             return parsed;
@@ -154,7 +154,7 @@ export class AIService {
     // Do not fabricate food results. If AI models are unavailable, throw a genuine error so the client can notify the user to retry.
     logger.error('All Gemini AI vision models failed or were unavailable');
     if (foodHint && foodHint.trim().length > 0) {
-      return this.generateHeuristicAnalysis(foodHint);
+      return this.generateHeuristicAnalysis(foodHint, 'image');
     }
     throw new Error('AI Vision analysis is temporarily unavailable. Please retake the photo with good lighting and retry.');
   }
@@ -176,7 +176,7 @@ export class AIService {
           );
 
           const rawText = response.response.text();
-          const parsed = this.parseAIResponse(rawText);
+          const parsed = this.parseAIResponse(rawText, 'text');
           if (parsed) return parsed;
         } catch (error: any) {
           logger.warn(`AI text analysis failed with ${modelName}: ${error?.message}`);
@@ -184,7 +184,7 @@ export class AIService {
       }
     }
 
-    return this.generateHeuristicAnalysis(textDescription);
+    return this.generateHeuristicAnalysis(textDescription, 'text');
   }
 
   async generateMealPlan(input: {
@@ -224,7 +224,7 @@ export class AIService {
     return null;
   }
 
-  private parseAIResponse(rawText: string): FoodAnalysisResult | null {
+  private parseAIResponse(rawText: string, source: 'text' | 'image'): FoodAnalysisResult | null {
     try {
       let cleaned = rawText.trim();
       if (cleaned.startsWith('```json')) {
@@ -293,6 +293,7 @@ export class AIService {
         }
       }
 
+      const estimateBasis = source === 'image' ? 'visual data' : 'the supplied description';
       return {
         foodName: rawFoodName,
         itemCount,
@@ -317,8 +318,7 @@ export class AIService {
         vitaminsAndMinerals: Array.isArray(data.vitaminsAndMinerals) ? data.vitaminsAndMinerals : [],
         healthierAlternatives: Array.isArray(data.healthierAlternatives) ? data.healthierAlternatives : [],
         isEstimate: true,
-        disclaimer:
-          'Nutrition estimates are AI-generated approximations based on visual data. Consult a certified nutritionist or medical professional for specific dietary needs.',
+        disclaimer: `Nutrition estimates are AI-generated approximations based on ${estimateBasis}. Consult a certified nutritionist or medical professional for specific dietary needs.`,
       };
     } catch (err) {
       logger.warn('Failed to parse AI response as JSON', { err, rawText });
@@ -326,7 +326,7 @@ export class AIService {
     }
   }
 
-  private generateHeuristicAnalysis(hint?: string): FoodAnalysisResult {
+  private generateHeuristicAnalysis(hint: string, source: 'text' | 'image'): FoodAnalysisResult {
     const isHintProvided = Boolean(hint && hint.trim().length > 0);
     const defaultMeal: FoodAnalysisResult = {
       foodName: isHintProvided ? this.capitalize(hint!.trim()) : 'Unrecognized Food Item',
@@ -343,7 +343,7 @@ export class AIService {
       sodium: 0,
       healthScore: 'Moderate',
       recommendations: isHintProvided
-        ? `Estimated based on description "${hint}". Verify nutrition facts for accuracy.`
+        ? `Recognized from the description "${hint}". Verify nutrition facts before using these values.`
         : 'Could not clearly recognize food in this image. Please take a closer photo with good lighting or enter the meal manually.',
       novaGroup: 1,
       ingredients: isHintProvided ? [this.capitalize(hint!.trim())] : [],
@@ -352,8 +352,9 @@ export class AIService {
       vitaminsAndMinerals: [],
       healthierAlternatives: [],
       isEstimate: true,
-      disclaimer:
-        'AI food recognition could not confidently identify this image. Please retake photo or verify nutrition manually.',
+      disclaimer: source === 'text'
+        ? 'AI nutrition analysis is unavailable. No nutrition values could be estimated from this description. Verify nutrition manually.'
+        : 'AI food recognition could not confidently identify this image. Please retake photo or verify nutrition manually.',
     };
 
     return defaultMeal;

@@ -115,3 +115,9 @@ AI estimates identify food and portion size. Matched USDA nutrient amounts are s
 5. Set **Start Command** to `npm start`.
 6. Add the environment variables listed in the table above.
 7. Click **Create Web Service**.
+
+## Staging and private food storage
+
+Run staging with `NODE_ENV=staging` and a local `.env.staging` based on `.env.staging.example`. Use the URL and server API key from a separate Supabase project. The regular backend loads `.env`, and a Render process configured with `NODE_ENV=production` never loads `.env.staging`. Keep the existing Clerk configuration on Render.
+
+Before deploying the release, verify the staging project resolves and apply `migrations/003_private_food_storage.sql` there. The migration keeps existing food objects and restricts direct access to the private bucket. Clerk identity checks and per-profile signing remain in the Express API. Test with a temporary account and a non-personal food photo. Confirm the API returns a signed URL, the URL loads, the storage path cannot be read directly with the publishable key, and account deletion removes the test object. Verify the Render service has a Supabase secret API key or legacy `service_role` key before scheduling the production migration. New production food uploads fail with HTTP 503 if private upload or signing is unavailable.

@@ -1,7 +1,7 @@
 import assert from 'assert';
 import { createApp } from '../app.js';
 import { db } from '../services/db.service.js';
-import { aiService } from '../services/ai.service.js';
+import { AIService } from '../services/ai.service.js';
 
 console.log('--- RUNNING NUTRISCAN BACKEND COMPREHENSIVE TEST SUITE ---');
 
@@ -151,11 +151,53 @@ async function runTests() {
 
     // 10. AI Vision & Heuristics Service
     console.log('Test 10: AI Vision analysis service');
-    const aiResult = await aiService.analyzeFoodText('Quinoa salad with avocado');
-    assert.ok(aiResult.foodName);
-    assert.ok(aiResult.calories > 0);
-    assert.strictEqual(aiResult.isEstimate, true, 'AI result must have isEstimate: true');
-    assert.ok(aiResult.disclaimer.includes('AI-generated approximations'));
+    const originalFetch = globalThis.fetch;
+    const fakeModelResult = JSON.stringify({
+      foodName: 'Quinoa salad with avocado', calories: 360, protein: 12,
+      carbs: 42, fat: 16, unitWeightGrams: 200,
+      disclaimer: 'Unused provider disclaimer',
+    });
+    try {
+      globalThis.fetch = async (input) => {
+        assert.strictEqual(new URL(String(input)).hostname, 'generativelanguage.googleapis.com');
+        return Response.json({
+          candidates: [{ content: { parts: [{ text: fakeModelResult }] }, finishReason: 'STOP' }],
+        });
+      };
+      const service = new AIService('test-provider-key');
+      const result = await service.analyzeFoodText('Quinoa salad with avocado');
+      assert.strictEqual(result.foodName, 'Quinoa salad with avocado');
+      assert.strictEqual(result.calories, 360);
+      assert.strictEqual(result.isEstimate, true);
+      assert.strictEqual(
+        result.disclaimer,
+        'Nutrition estimates are AI-generated approximations based on the supplied description. Consult a certified nutritionist or medical professional for specific dietary needs.',
+      );
+
+      const image = await service.analyzeFoodImage(Buffer.from('fixture'), 'image/jpeg');
+      assert.strictEqual(image.isEstimate, true);
+      assert.strictEqual(
+        image.disclaimer,
+        'Nutrition estimates are AI-generated approximations based on visual data. Consult a certified nutritionist or medical professional for specific dietary needs.',
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+
+    const offline = new AIService('');
+    const fallback = await offline.analyzeFoodText('Quinoa salad with avocado');
+    assert.strictEqual(fallback.foodName, 'Quinoa Salad With Avocado');
+    assert.deepStrictEqual(
+      [fallback.calories, fallback.protein, fallback.carbs, fallback.fat],
+      [0, 0, 0, 0],
+    );
+    assert.strictEqual(fallback.isEstimate, true);
+    assert.strictEqual(
+      fallback.disclaimer,
+      'AI nutrition analysis is unavailable. No nutrition values could be estimated from this description. Verify nutrition manually.',
+    );
+    await assert.rejects(() => offline.analyzeFoodImage(Buffer.from('fixture'), 'image/jpeg'),
+      /AI Vision analysis is temporarily unavailable/);
     console.log('✓ AI Vision service passed');
 
     // 11. User Data Export (GDPR)
