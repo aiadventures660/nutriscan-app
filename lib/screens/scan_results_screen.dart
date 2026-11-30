@@ -1586,13 +1586,24 @@ class _ScanResultsScreenState extends State<ScanResultsScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Macronutrients',
+          scanData.isEstimate
+              ? 'Estimated nutrition • ${scanData.nutritionSource}'
+              : 'Nutrition • ${scanData.nutritionSource}',
           style: TextStyle(
             color: AppTheme.textPrimary,
             fontSize: 16,
             fontWeight: FontWeight.w700,
             letterSpacing: -0.3,
           ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          scanData.isEstimate
+              ? 'Values are AI estimates. Food identity and portion size may be inaccurate.'
+              : scanData.nutritionSource == 'USDA FoodData Central'
+                  ? 'Nutrient values are database-backed; the portion weight is AI-estimated.'
+                  : 'Values are database-backed; check the package label for current serving and allergen details.',
+          style: TextStyle(color: AppTheme.textSecondary, fontSize: 11),
         ),
         const SizedBox(height: 10),
         Row(

@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import { z } from 'zod';
 import { aiService } from '../services/ai.service.js';
+import { foodDatabaseService } from '../services/food-database.service.js';
 import { storageService } from '../services/storage.service.js';
 import { AuthenticatedRequest } from '../types/index.js';
 
@@ -16,6 +17,10 @@ const mealPlanSchema = z.object({
   targetCalories: z.number().positive().max(10000),
   targetProtein: z.number().nonnegative().max(1000),
   dietaryStyle: z.string().trim().min(1).max(100),
+});
+
+const foodSearchSchema = z.object({
+  query: z.string().trim().min(2).max(120),
 });
 
 function isValidImageFile(buffer: Buffer): boolean {
@@ -45,6 +50,33 @@ function isValidImageFile(buffer: Buffer): boolean {
 }
 
 export class AIController {
+  private async enrichWithFoodDatabase(analysis: Awaited<ReturnType<typeof aiService.analyzeFoodText>>) {
+    if (analysis.unitWeightGrams <= 0 ||
+        /^(unrecognized|unknown food|non-food)/i.test(analysis.foodName)) {
+      return { ...analysis, nutritionSource: 'AI estimate' };
+    }
+
+    const food = await foodDatabaseService.matchUsda(analysis.foodName);
+    if (!food) {
+      return {
+        ...analysis,
+        nutritionSource: 'AI estimate',
+        isEstimate: true,
+        disclaimer: 'No sufficiently close USDA food record was found. Nutrition values are AI-generated estimates and may be inaccurate; verify with a product label or qualified professional.',
+      };
+    }
+    return {
+      ...analysis,
+      ...foodDatabaseService.usdaFoodNutrition(food, analysis.unitWeightGrams),
+      foodName: analysis.foodName,
+      itemCount: analysis.itemCount,
+      unitName: analysis.unitName,
+      servingSize: analysis.servingSize,
+      unitWeightGrams: analysis.unitWeightGrams,
+      recommendations: analysis.recommendations,
+    };
+  }
+
   async analyzeImage(req: AuthenticatedRequest, res: Response): Promise<void> {
     const userId = req.user!.id;
     if (!req.file) {
@@ -78,11 +110,12 @@ export class AIController {
     );
 
     // 2. Perform AI Vision nutritional estimation
-    const analysis = await aiService.analyzeFoodImage(
+    const estimate = await aiService.analyzeFoodImage(
       req.file.buffer,
       req.file.mimetype,
       foodHint
     );
+    const analysis = await this.enrichWithFoodDatabase(estimate);
 
     // Attach uploaded image URL to the result
     analysis.imageUrl = uploadResult.url;
@@ -94,7 +127,7 @@ export class AIController {
         imageUrl: uploadResult.url,
         storagePath: uploadResult.storagePath,
       },
-      message: 'Food image analyzed successfully. Values are AI-generated estimates.',
+      message: 'Food image analyzed successfully with database-backed nutrition when a close food record is available.',
     });
   }
 
@@ -113,13 +146,45 @@ export class AIController {
 
   async analyzeText(req: AuthenticatedRequest, res: Response): Promise<void> {
     const validated = analyzeTextSchema.parse(req.body);
-    const analysis = await aiService.analyzeFoodText(validated.query);
+    const analysis = await this.enrichWithFoodDatabase(
+      await aiService.analyzeFoodText(validated.query)
+    );
 
     res.json({
       success: true,
       data: analysis,
       message: 'Nutritional estimates retrieved successfully.',
     });
+  }
+
+  async searchFoods(req: AuthenticatedRequest, res: Response): Promise<void> {
+    const { query } = foodSearchSchema.parse(req.query);
+    if (!foodDatabaseService.usdaConfigured) {
+      res.status(503).json({
+        success: false,
+        message: 'USDA food search is not configured. Set USDA_API_KEY on the backend.',
+      });
+      return;
+    }
+    const foods = await foodDatabaseService.searchUsda(query);
+    res.json({
+      success: true,
+      data: foods.map((food) => foodDatabaseService.usdaFoodNutrition(food, 100)),
+    });
+  }
+
+  async lookupBarcode(req: AuthenticatedRequest, res: Response): Promise<void> {
+    const barcode = z.string().regex(/^\d{8,14}$/).safeParse(req.params.barcode);
+    if (!barcode.success) {
+      res.status(400).json({ success: false, message: 'A valid product barcode is required.' });
+      return;
+    }
+    const product = await foodDatabaseService.barcodeProduct(barcode.data);
+    if (!product) {
+      res.status(404).json({ success: false, message: 'No Open Food Facts product record was found.' });
+      return;
+    }
+    res.json({ success: true, data: product });
   }
 }
 

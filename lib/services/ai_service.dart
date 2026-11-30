@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:google_generative_ai/google_generative_ai.dart';
-import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 import '../models/food_models.dart';
 import '../config/api_config.dart';
@@ -373,112 +372,102 @@ Provide an empowering, scientifically accurate, concise answer (around 2-3 parag
 
   /// Side-by-side Food Comparison
   Future<FoodComparisonResult> compareFoods(ScanData foodA, ScanData foodB) async {
-    final prompt = '''
-You are an expert sports nutritionist. Compare these two foods:
-Food A: ${foodA.foodName} (${foodA.nutritionInfo})
-Food B: ${foodB.foodName} (${foodB.nutritionInfo})
-
-Compare them in terms of:
-1. Protein density & muscle support
-2. Sugar, fiber & energy stability
-3. Overall healthiness & processing level
-
-Respond ONLY in valid JSON:
-{
-  "summary": "1-2 sentence comparison summary",
-  "winner": "foodA or foodB or tie",
-  "proteinVerdict": "Brief note on protein",
-  "sugarVerdict": "Brief note on sugar/carbs",
-  "processingVerdict": "Brief note on processing & quality"
-}
-''';
-
-    try {
-      final res = await generateTextWithFallback(prompt);
-      final json = _parseJsonFromResponse(res);
-      return FoodComparisonResult.fromJson(json);
-    } catch (e) {
-      return FoodComparisonResult(
-        summary: '${foodA.foodName} and ${foodB.foodName} offer complementary nutritional benefits.',
-        winner: 'foodA',
-        proteinVerdict: '${foodA.foodName} has higher protein density.',
-        sugarVerdict: '${foodB.foodName} is lower in sugar.',
-        processingVerdict: 'Both foods provide good macro balance.',
-      );
-    }
+    final nutritionA = foodA.singleItemParsedNutrition;
+    final nutritionB = foodB.singleItemParsedNutrition;
+    final proteinDensityA = nutritionA.calories > 0
+        ? nutritionA.protein / nutritionA.calories * 100
+        : 0.0;
+    final proteinDensityB = nutritionB.calories > 0
+        ? nutritionB.protein / nutritionB.calories * 100
+        : 0.0;
+    final winner = (proteinDensityA - proteinDensityB).abs() < 0.1
+        ? 'tie'
+        : proteinDensityA > proteinDensityB
+            ? 'foodA'
+            : 'foodB';
+    final proteinVerdict = proteinDensityA == proteinDensityB
+        ? 'Protein density is similar for both foods.'
+        : '${proteinDensityA > proteinDensityB ? foodA.foodName : foodB.foodName} has more protein per 100 kcal.';
+    final carbVerdict = nutritionA.carbs == nutritionB.carbs
+        ? 'Carbohydrate amounts are similar per serving.'
+        : '${nutritionA.carbs < nutritionB.carbs ? foodA.foodName : foodB.foodName} has fewer carbohydrates per serving.';
+    final processingVerdict = foodA.novaGroup == foodB.novaGroup
+        ? 'Both foods have the same NOVA processing classification.'
+        : '${foodA.novaGroup < foodB.novaGroup ? foodA.foodName : foodB.foodName} has the lower NOVA processing classification.';
+    return FoodComparisonResult(
+      summary: 'Comparison uses the available per-serving nutrition values and NOVA classifications; it does not determine which food is best for every person.',
+      winner: winner,
+      proteinVerdict: proteinVerdict,
+      sugarVerdict: carbVerdict,
+      processingVerdict: processingVerdict,
+      foodAName: foodA.foodName,
+      foodBName: foodB.foodName,
+      caloriesA: nutritionA.calories,
+      caloriesB: nutritionB.calories,
+      proteinA: nutritionA.protein,
+      proteinB: nutritionB.protein,
+      carbsA: nutritionA.carbs,
+      carbsB: nutritionB.carbs,
+      fatA: nutritionA.fat,
+      fatB: nutritionB.fat,
+      novaA: foodA.novaGroup,
+      novaB: foodB.novaGroup,
+    );
   }
 
-  /// Barcode lookup via OpenFoodFacts REST API with Gemini fallback
+  /// Barcode lookup uses verified Open Food Facts product data via the backend.
   Future<ScanData?> fetchBarcodeFood(String barcode) async {
     try {
-      final url = Uri.parse('https://world.openfoodfacts.org/api/v2/product/$barcode.json');
-      final response = await http.get(url).timeout(const Duration(seconds: 4));
-      if (response.statusCode == 200) {
-        final data = json.decode(response.body);
-        if (data['status'] == 1 && data['product'] != null) {
-          final product = data['product'];
-          final name = product['product_name'] ?? 'Packaged Product ($barcode)';
-          final nutriments = product['nutriments'] ?? {};
-          final kcal = nutriments['energy-kcal_100g'] ?? nutriments['energy-kcal'] ?? 150;
-          final protein = nutriments['proteins_100g'] ?? 5.0;
-          final carbs = nutriments['carbohydrates_100g'] ?? 20.0;
-          final fat = nutriments['fat_100g'] ?? 4.0;
-          final fiber = nutriments['fiber_100g'] ?? 2.0;
-          final sugar = nutriments['sugars_100g'] ?? 3.0;
-          final sodium = ((nutriments['sodium_100g'] ?? 0.1) * 1000).round();
-          final nova = product['nova_group'] ?? 3;
-
-          return ScanData(
-            id: 'barcode_${DateTime.now().millisecondsSinceEpoch}',
-            foodName: name,
-            nutritionInfo: 'Calories: ${kcal.round()} kcal, Protein: ${protein}g, Carbohydrates: ${carbs}g, Fat: ${fat}g, Fiber: ${fiber}g, Sugar: ${sugar}g, Sodium: ${sodium}mg',
-            healthScore: '8/10 - Verified OpenFoodFacts entry',
-            recommendations: 'Official manufacturer nutrition profile for 100g.',
-            vitaminsAndMinerals: [
-              VitaminMineral(name: 'Calcium', amount: '90mg', dailyValue: '9%'),
-              VitaminMineral(name: 'Iron', amount: '1.8mg', dailyValue: '10%'),
-            ],
-            imagePath: product['image_front_url'] ?? '',
-            timestamp: DateTime.now(),
-            barcode: barcode,
-            novaGroup: nova is int ? nova : 3,
-          );
-        }
-      }
-    } catch (e) {
-      _log('OpenFoodFacts lookup error: $e, falling back to Gemini barcode prediction');
-    }
-
-    // Gemini barcode fallback
-    final prompt = '''
-Identify the food product with barcode "$barcode". Provide realistic nutrition information.
-Respond with JSON:
-{
-  "foodName": "Product Name",
-  "nutritionInfo": "Calories: 210 kcal, Protein: 8g, Carbohydrates: 25g, Fat: 7g, Fiber: 3g, Sugar: 4g, Sodium: 260mg",
-  "healthScore": "7/10",
-  "recommendations": "Packaged food item.",
-  "novaGroup": 3,
-  "vitaminsAndMinerals": []
-}
-''';
-    try {
-      final res = await generateTextWithFallback(prompt);
-      final json = _parseJsonFromResponse(res);
+      final product = await ApiClient().lookupBarcodeProduct(barcode);
+      if (product == null) return null;
+      final calories = (product['calories'] as num?)?.toDouble() ?? 0;
+      final protein = (product['protein'] as num?)?.toDouble() ?? 0;
+      final carbs = (product['carbs'] as num?)?.toDouble() ?? 0;
+      final fat = (product['fat'] as num?)?.toDouble() ?? 0;
+      final fiber = (product['fiber'] as num?)?.toDouble() ?? 0;
+      final sugar = (product['sugar'] as num?)?.toDouble() ?? 0;
+      final sodium = (product['sodium'] as num?)?.toDouble() ?? 0;
+      final nutritionInfo =
+          'Calories: ${calories.round()} kcal, Protein: ${protein}g, Carbohydrates: ${carbs}g, Fat: ${fat}g, Fiber: ${fiber}g, Sugar: ${sugar}g, Sodium: ${sodium.round()}mg';
+      final vitamins = (product['vitaminsAndMinerals'] as List<dynamic>?)
+              ?.whereType<Map<String, dynamic>>()
+              .map(VitaminMineral.fromJson)
+              .toList() ??
+          [];
+      final ingredients = (product['ingredients'] as List<dynamic>?)
+              ?.map((value) => value.toString())
+              .toList() ??
+          [];
+      final allergens = (product['allergens'] as List<dynamic>?)
+              ?.map((value) => value.toString())
+              .toList() ??
+          [];
       return ScanData(
         id: 'barcode_${DateTime.now().millisecondsSinceEpoch}',
-        foodName: json['foodName'] ?? 'Barcode Item #$barcode',
-        nutritionInfo: json['nutritionInfo'] ?? 'Calories: 200 kcal, Protein: 8g, Carbohydrates: 25g, Fat: 6g',
-        healthScore: json['healthScore'] ?? '7/10',
-        recommendations: json['recommendations'] ?? 'Scanned food item.',
-        vitaminsAndMinerals: _parseVitaminsAndMinerals(json['vitaminsAndMinerals']),
-        imagePath: '',
+        foodName: product['foodName']?.toString() ?? 'Packaged Product ($barcode)',
+        nutritionInfo: nutritionInfo,
+        singleItemNutrition: nutritionInfo,
+        totalDetectedNutrition: nutritionInfo,
+        healthScore: 'Product-label nutrition information',
+        recommendations: product['recommendations']?.toString() ??
+            'Check the package for the latest ingredient and allergen details.',
+        vitaminsAndMinerals: vitamins,
+        imagePath: product['imageUrl']?.toString() ?? '',
         timestamp: DateTime.now(),
         barcode: barcode,
-        novaGroup: json['novaGroup'] ?? 3,
+        novaGroup: (product['novaGroup'] as num?)?.toInt() ?? 0,
+        ingredients: ingredients,
+        allergens: allergens,
+        servingSize: product['servingSize']?.toString() ?? '100 g',
+        unitWeightGrams:
+            (product['unitWeightGrams'] as num?)?.toDouble() ?? 100,
+        nutritionSource:
+            product['nutritionSource']?.toString() ?? 'Open Food Facts',
+        isEstimate: product['isEstimate'] != false,
       );
-    } catch (_) {
-      return null;
+    } catch (e) {
+      _log('Open Food Facts backend lookup failed: $e');
+      rethrow;
     }
   }
 
@@ -691,6 +680,8 @@ Respond with JSON:
       unitWeightGrams: (data['unitWeightGrams'] as num?)?.toDouble() ?? 100.0,
       singleItemNutrition: nutritionStr,
       totalDetectedNutrition: nutritionStr,
+      nutritionSource: data['nutritionSource']?.toString() ?? 'AI estimate',
+      isEstimate: data['isEstimate'] != false,
     );
   }
 }

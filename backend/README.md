@@ -27,6 +27,7 @@ Production-ready backend API service for NutriScan AI Nutrition Platform.
 | `SUPABASE_AVATAR_BUCKET` | User avatars bucket name | `user-avatars` |
 | `GEMINI_API_KEY` | Google AI Studio Gemini API Key | `AIzaSy...` |
 | `GEMINI_MODEL` | Gemini vision model | `gemini-3.8-flash` |
+| `USDA_API_KEY` | USDA FoodData Central API key (server-side only) | Set in backend environment |
 | `CORS_ORIGIN` | Allowed CORS origins | `*` |
 | `RATE_LIMIT_WINDOW_MS` | Rate limit window in ms | `900000` (15 mins) |
 | `RATE_LIMIT_MAX_REQUESTS` | Max requests per window | `200` |
@@ -63,8 +64,12 @@ All endpoints (except `/health` and `/`) require an `Authorization: Bearer <cler
 - `PUT /preferences`: Update preferences.
 
 ### 3. AI Food Vision (`/api/v1/ai`)
-- `POST /analyze-image`: Upload food image (multipart/form-data, `image`) with optional `foodHint`. Returns structured food name, calories, macros, micronutrients, NOVA score, ingredients, allergens, and healthier alternatives. Marked `isEstimate: true`.
-- `POST /analyze-text`: Analyze meal by textual description or barcode name.
+- `POST /analyze-image`: Upload food image (multipart/form-data, `image`) with optional `foodHint`. Returns structured food name, calories, macros, micronutrients, NOVA score, ingredients, allergens, and healthier alternatives. Nutrition source and `isEstimate` identify database-backed values versus AI estimates.
+- `POST /analyze-text`: Analyze meal by textual description; matched USDA nutrient records are used when available.
+- `GET /foods/search?query=apple`: Search USDA FoodData Central. Requires `USDA_API_KEY`.
+- `GET /barcode/:barcode`: Retrieve Open Food Facts product details, including label nutrition, ingredients, allergens, and serving information.
+
+AI estimates identify food and portion size. Matched USDA nutrient amounts are scaled deterministically to the AI-estimated unit weight; unmatched foods remain explicitly labeled as estimates. Barcode scans never invent product records.
 
 ### 4. Meals CRUD (`/api/v1/meals`)
 - `GET /`: Get paginated meals (`?page=1&limit=20&mealType=Lunch&search=salad`).
@@ -99,6 +104,7 @@ All endpoints (except `/health` and `/`) require an `Authorization: Bearer <cler
    - `SUPABASE_URL`
    - `SUPABASE_SERVICE_ROLE_KEY`
    - `GEMINI_API_KEY`
+   - `USDA_API_KEY` (server-side secret; never place it in the Flutter app)
 5. Click **Apply**. Render will build and deploy the web service with zero downtime.
 
 ### Option B: Deploying as a Web Service (Manual)
