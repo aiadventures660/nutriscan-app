@@ -1,11 +1,7 @@
 import { Response } from 'express';
 import { db } from '../services/db.service.js';
-<<<<<<< HEAD
 import { storageService } from '../services/storage.service.js';
-import { clerkClient } from '../config/clerk.js';
-=======
 import { getSupabase } from '../config/supabase.js';
->>>>>>> origin/main
 import { AuthenticatedRequest } from '../types/index.js';
 import { logger } from '../utils/logger.js';
 
@@ -29,12 +25,8 @@ export class UserController {
     const userId = req.user!.id;
     const supabaseUserId = req.user!.supabaseUserId;
 
-<<<<<<< HEAD
     // Keep the authenticated profile available for retry if food storage cleanup fails.
     await storageService.deleteUserFoodImages(userId);
-=======
-    // 1. Delete all user database records (meals, preferences, logs, profile)
->>>>>>> origin/main
     await db.deleteUserAccount(userId);
 
     // 2. Delete user from Supabase Auth if admin credentials available
