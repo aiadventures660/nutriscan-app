@@ -86,6 +86,8 @@ class ScanData {
   final double unitWeightGrams; // Weight per unit in grams (e.g. 180.0)
   final String? singleItemNutrition; // Nutrition for exactly 1 item
   final String? totalDetectedNutrition; // Nutrition for all detected items combined
+  final String nutritionSource;
+  final bool isEstimate;
 
   ScanData({
     required this.foodName,
@@ -108,6 +110,8 @@ class ScanData {
     this.unitWeightGrams = 100.0,
     this.singleItemNutrition,
     this.totalDetectedNutrition,
+    this.nutritionSource = 'AI estimate',
+    this.isEstimate = true,
   })  : timestamp = timestamp ?? DateTime.now(),
         id = id ?? DateTime.now().millisecondsSinceEpoch.toString();
 
@@ -170,6 +174,8 @@ class ScanData {
           : double.tryParse(json['unitWeightGrams']?.toString() ?? '100') ?? 100.0,
       singleItemNutrition: json['singleItemNutrition'] ?? json['nutritionInfo'],
       totalDetectedNutrition: json['totalDetectedNutrition'],
+      nutritionSource: json['nutritionSource']?.toString() ?? 'AI estimate',
+      isEstimate: json['isEstimate'] != false,
     );
   }
 
@@ -196,6 +202,8 @@ class ScanData {
       'unitWeightGrams': unitWeightGrams,
       'singleItemNutrition': singleItemNutrition,
       'totalDetectedNutrition': totalDetectedNutrition,
+      'nutritionSource': nutritionSource,
+      'isEstimate': isEstimate,
     };
   }
 
@@ -220,6 +228,8 @@ class ScanData {
     double? unitWeightGrams,
     String? singleItemNutrition,
     String? totalDetectedNutrition,
+    String? nutritionSource,
+    bool? isEstimate,
   }) {
     return ScanData(
       foodName: foodName ?? this.foodName,
@@ -242,6 +252,8 @@ class ScanData {
       unitWeightGrams: unitWeightGrams ?? this.unitWeightGrams,
       singleItemNutrition: singleItemNutrition ?? this.singleItemNutrition,
       totalDetectedNutrition: totalDetectedNutrition ?? this.totalDetectedNutrition,
+      nutritionSource: nutritionSource ?? this.nutritionSource,
+      isEstimate: isEstimate ?? this.isEstimate,
     );
   }
 }

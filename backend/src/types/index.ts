@@ -99,6 +99,7 @@ export interface FoodAnalysisResult {
   healthierAlternatives: HealthierAlternative[];
   imageUrl?: string;
   isEstimate: boolean;
+  nutritionSource?: string;
   disclaimer: string;
 }
 

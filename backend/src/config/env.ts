@@ -30,6 +30,9 @@ const envSchema = z.object({
   // Google Gemini AI
   GEMINI_API_KEY: z.string().default(''),
   GEMINI_MODEL: z.string().default('gemini-3.6-flash'),
+
+  // USDA FoodData Central (server-side only)
+  USDA_API_KEY: z.string().trim().default(''),
   
   // Security
   CORS_ORIGIN: z.string().default('*'),

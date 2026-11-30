@@ -259,6 +259,56 @@ class ApiClient {
     return _post('/ai/analyze-text', {'query': query});
   }
 
+  Future<Map<String, dynamic>?> lookupBarcodeProduct(String barcode) async {
+    if (!RegExp(r'^\d{8,14}$').hasMatch(barcode)) return null;
+    final headers = await _ensureHeaders();
+    if (!headers.containsKey('Authorization')) {
+      throw const AuthRequiredException(
+        'Please sign in to look up barcode products.',
+      );
+    }
+    final response = await http
+        .get(Uri.parse('$_baseUrl/ai/barcode/$barcode'), headers: headers)
+        .timeout(const Duration(seconds: 8));
+    if (response.statusCode == 404) return null;
+    if (response.statusCode == 401) {
+      throw const AuthRequiredException(
+        'Your session has expired. Please sign in again.',
+      );
+    }
+    if (response.statusCode != 200) {
+      throw Exception(
+          'Barcode product lookup failed (status ${response.statusCode}).');
+    }
+    final decoded = jsonDecode(response.body);
+    final data = decoded is Map<String, dynamic> ? decoded['data'] : null;
+    return data is Map<String, dynamic> ? data : null;
+  }
+
+  Future<List<Map<String, dynamic>>> searchFoodDatabase(String query) async {
+    if (query.trim().length < 2) return [];
+    final uri = Uri.parse('$_baseUrl/ai/foods/search')
+        .replace(queryParameters: {'query': query.trim()});
+    final headers = await _ensureHeaders();
+    if (!headers.containsKey('Authorization')) {
+      throw const AuthRequiredException(
+        'Please sign in to search the food database.',
+      );
+    }
+    final response =
+        await http.get(uri, headers: headers).timeout(const Duration(seconds: 8));
+    if (response.statusCode != 200) {
+      throw Exception(
+          'Food database search failed (status ${response.statusCode}).');
+    }
+    final decoded = jsonDecode(response.body);
+    final data = decoded is Map<String, dynamic> ? decoded['data'] : null;
+    if (data is! List) {
+      throw const FormatException('Food database returned an invalid response.');
+    }
+    return data.whereType<Map<String, dynamic>>().toList();
+  }
+
   // ===========================================================================
   // User & GDPR Endpoints
   // ===========================================================================

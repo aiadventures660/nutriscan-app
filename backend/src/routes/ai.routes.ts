@@ -9,12 +9,24 @@ const router = Router();
 router.use(requireAuth);
 router.use(aiRateLimiter);
 
-router.post('/analyze-image', uploadSingleImage.single('image'), (req, res) =>
-  aiController.analyzeImage(req, res)
+router.post('/analyze-image', uploadSingleImage.single('image'), (req, res, next) =>
+  aiController.analyzeImage(req, res).catch(next)
 );
 
-router.post('/analyze-text', (req, res) =>
-  aiController.analyzeText(req, res)
+router.post('/analyze-text', (req, res, next) =>
+  aiController.analyzeText(req, res).catch(next)
+);
+
+router.get('/foods/search', (req, res, next) =>
+  aiController.searchFoods(req, res).catch(next)
+);
+
+router.get('/barcode/:barcode', (req, res, next) =>
+  aiController.lookupBarcode(req, res).catch(next)
+);
+
+router.post('/meal-plan', (req, res, next) =>
+  aiController.generateMealPlan(req, res).catch(next)
 );
 
 export default router;
