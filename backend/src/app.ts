@@ -13,6 +13,8 @@ import aiRoutes from './routes/ai.routes.js';
 import mealsRoutes from './routes/meals.routes.js';
 import dashboardRoutes from './routes/dashboard.routes.js';
 import userRoutes from './routes/user.routes.js';
+import { requireAuth } from './middleware/auth.middleware.js';
+import { submitMobileIntake } from './services/mobile-operations.js';
 
 export function createApp(): Application {
   const app = express();
@@ -68,6 +70,7 @@ export function createApp(): Application {
   app.use('/api/v1/meals', mealsRoutes);
   app.use('/api/v1/dashboard', dashboardRoutes);
   app.use('/api/v1/user', userRoutes);
+  app.post('/api/v1/operations/intake', requireAuth, submitMobileIntake);
 
   // Root welcome
   app.get('/', (_req: Request, res: Response) => {
