@@ -2,9 +2,11 @@ import { Request } from 'express';
 
 export interface AuthenticatedUser {
   id: string; // Database internal UUID (from public.profiles)
-  clerkUserId: string; // Verified Clerk User ID (e.g. user_2...)
+  clerkUserId?: string | null;
+  supabaseUserId?: string | null;
   email: string;
   name?: string;
+  authProvider: 'clerk' | 'supabase';
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -13,7 +15,8 @@ export interface AuthenticatedRequest extends Request {
 
 export interface UserProfile {
   id: string;
-  clerkUserId: string;
+  clerkUserId?: string | null;
+  supabaseUserId?: string | null;
   email: string;
   name?: string | null;
   profileImageUrl?: string | null;

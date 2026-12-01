@@ -2,7 +2,8 @@ import { Response } from 'express';
 import { db } from '../services/db.service.js';
 import { clerkClient } from '../config/clerk.js';
 import { AuthenticatedRequest } from '../types/index.js';
-import { logger } from '../utils/logger.js';
+import { getSupabase } from '../config/supabase.js';
+import { storageService } from '../services/storage.service.js';
 
 export class UserController {
   async exportData(req: AuthenticatedRequest, res: Response): Promise<void> {
@@ -21,23 +22,59 @@ export class UserController {
   }
 
   async deleteAccount(req: AuthenticatedRequest, res: Response): Promise<void> {
-    const userId = req.user!.id;
-    const clerkUserId = req.user!.clerkUserId;
+    const { id, clerkUserId, supabaseUserId, authProvider } = req.user!;
+    const activeIdentityExists = authProvider === 'clerk'
+      ? Boolean(clerkUserId)
+      : authProvider === 'supabase' && Boolean(supabaseUserId);
 
-    // 1. Delete all user database records
-    await db.deleteUserAccount(userId);
+    if (!activeIdentityExists) {
+      res.status(409).json({
+        success: false,
+        message: 'Your sign-in identity could not be confirmed. Contact support to complete deletion.',
+      });
+      return;
+    }
 
-    // 2. Delete user from Clerk directory
-    try {
-      await clerkClient.users.deleteUser(clerkUserId);
-    } catch (err: any) {
-      logger.warn('Could not delete user from Clerk', { err: err?.message });
+    await storageService.deleteUserStorage(id);
+
+    // Keep the active sign-in usable for retries until associated data is removed.
+    if (authProvider === 'clerk' && supabaseUserId) {
+      await this.deleteSupabaseIdentity(supabaseUserId);
+    }
+    if (authProvider === 'supabase' && clerkUserId) {
+      await this.deleteClerkIdentity(clerkUserId);
+    }
+
+    await db.deleteUserAccount(id);
+
+    if (authProvider === 'clerk' && clerkUserId) {
+      await this.deleteClerkIdentity(clerkUserId);
+    }
+    if (authProvider === 'supabase' && supabaseUserId) {
+      await this.deleteSupabaseIdentity(supabaseUserId);
     }
 
     res.json({
       success: true,
       message: 'Account and associated nutrition data permanently deleted.',
     });
+  }
+
+  private async deleteClerkIdentity(userId: string): Promise<void> {
+    try {
+      await clerkClient.users.deleteUser(userId);
+    } catch (error) {
+      if ((error as { status?: number })?.status !== 404) {
+        throw new Error('Clerk account deletion could not be confirmed.');
+      }
+    }
+  }
+
+  private async deleteSupabaseIdentity(userId: string): Promise<void> {
+    const { error } = await getSupabase().auth.admin.deleteUser(userId);
+    if (error && !(error.status === 404 && error.code === 'user_not_found')) {
+      throw new Error('Supabase account deletion could not be confirmed.');
+    }
   }
 
   async getFavorites(req: AuthenticatedRequest, res: Response): Promise<void> {

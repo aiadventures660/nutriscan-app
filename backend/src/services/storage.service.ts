@@ -212,6 +212,35 @@ export class StorageService {
     return map;
   }
 
+  /**
+   * Securely purges all user-associated files (food images and avatars) upon account deletion (GDPR Right to Erasure).
+   */
+  async deleteUserStorage(userId: string): Promise<void> {
+    const userLocalDir = path.resolve(LOCAL_UPLOADS_DIR, userId);
+    if (path.dirname(userLocalDir) !== LOCAL_UPLOADS_DIR || !userId || path.basename(userLocalDir) !== userId) {
+      throw new Error('Invalid account storage path');
+    }
+
+    if (isSupabaseConfigured()) {
+      const buckets = new Set([env.SUPABASE_STORAGE_BUCKET, env.SUPABASE_AVATAR_BUCKET]);
+      for (const bucket of buckets) {
+        const storage = getSupabase().storage.from(bucket);
+        while (true) {
+          const { data, error: listError } = await storage.list(userId, { limit: 100 });
+          if (listError) throw listError;
+          if (!data.length) break;
+          const { error: removeError } = await storage.remove(
+            data.map((file) => userId + '/' + file.name)
+          );
+          if (removeError) throw removeError;
+          if (data.length < 100) break;
+        }
+      }
+    }
+
+    fs.rmSync(userLocalDir, { recursive: true, force: true });
+  }
+
   private getExtensionFromMime(mimeType: string): string {
     const map: Record<string, string> = {
       'image/jpeg': 'jpg',
