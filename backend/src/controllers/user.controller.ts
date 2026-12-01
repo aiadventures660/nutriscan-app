@@ -4,6 +4,7 @@ import { clerkClient } from '../config/clerk.js';
 import { AuthenticatedRequest } from '../types/index.js';
 import { getSupabase } from '../config/supabase.js';
 import { storageService } from '../services/storage.service.js';
+import { logger } from '../utils/logger.js';
 
 export class UserController {
   async exportData(req: AuthenticatedRequest, res: Response): Promise<void> {
@@ -33,6 +34,11 @@ export class UserController {
         message: 'Your sign-in identity could not be confirmed. Contact support to complete deletion.',
       });
       return;
+    }
+
+    if (supabaseUserId) {
+      const { error } = await getSupabase().auth.admin.getUserById(supabaseUserId);
+      this.checkSupabaseAuthError('preflight', error);
     }
 
     await storageService.deleteUserStorage(id);
@@ -72,9 +78,21 @@ export class UserController {
 
   private async deleteSupabaseIdentity(userId: string): Promise<void> {
     const { error } = await getSupabase().auth.admin.deleteUser(userId);
-    if (error && !(error.status === 404 && error.code === 'user_not_found')) {
-      throw new Error('Supabase account deletion could not be confirmed.');
-    }
+    if (error?.status === 404 && error.code === 'user_not_found') return;
+    this.checkSupabaseAuthError('delete', error);
+  }
+
+  private checkSupabaseAuthError(
+    operation: 'preflight' | 'delete',
+    error: { status?: number; code?: string } | null,
+  ): void {
+    if (!error) return;
+    logger.warn('Supabase Auth account deletion failed', {
+      operation,
+      status: error.status,
+      code: error.code,
+    });
+    throw new Error('Supabase account deletion could not be confirmed.');
   }
 
   async getFavorites(req: AuthenticatedRequest, res: Response): Promise<void> {
