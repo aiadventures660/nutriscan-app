@@ -23,6 +23,58 @@ const foodSearchSchema = z.object({
   query: z.string().trim().min(2).max(120),
 });
 
+const nutritionCoachSchema = z.object({
+  foodName: z.string().trim().min(1).max(120),
+  nutritionInfo: z.string().trim().min(1).max(1000),
+  healthScore: z.string().trim().max(80),
+  question: z.string().trim().min(1).max(500),
+});
+
+const nutritionTipsSchema = z.object({
+  count: z.number().int().min(1).max(6).default(6),
+  category: z.string().trim().min(1).max(60).optional(),
+  recentFoods: z.array(z.string().trim().min(1).max(100)).max(5).default([]),
+});
+
+const curatedNutritionTips = [
+  {
+    id: 'hydration',
+    title: 'Make hydration easy',
+    description: 'Keep water nearby and drink when you feel thirsty throughout the day.',
+    category: 'Hydration',
+  },
+  {
+    id: 'colorful-plates',
+    title: 'Add color to meals',
+    description: 'Including different colorful fruits and vegetables can add variety to meals.',
+    category: 'Nutrition',
+  },
+  {
+    id: 'balanced-snacks',
+    title: 'Build a satisfying snack',
+    description: 'Pair a fruit or grain with a source of protein or healthy fat for a filling snack.',
+    category: 'Balanced Eating',
+  },
+  {
+    id: 'whole-grains',
+    title: 'Try a whole grain',
+    description: 'Oats, brown rice, and whole-grain breads are convenient ways to add fiber.',
+    category: 'Fiber',
+  },
+  {
+    id: 'regular-meals',
+    title: 'Choose a steady meal rhythm',
+    description: 'Regular meals and snacks can help support energy and concentration.',
+    category: 'Meal Planning',
+  },
+  {
+    id: 'enjoy-food',
+    title: 'Enjoy a variety of foods',
+    description: 'A flexible mix of foods can make everyday eating both nourishing and enjoyable.',
+    category: 'Nutrition',
+  },
+];
+
 function isValidImageFile(buffer: Buffer): boolean {
   if (!buffer || buffer.length < 12) return false;
   // JPEG: FF D8 FF
@@ -142,6 +194,43 @@ export class AIController {
       return;
     }
     res.json({ success: true, data: { meals } });
+  }
+
+  async generateNutritionCoachReply(req: AuthenticatedRequest, res: Response): Promise<void> {
+    const input = nutritionCoachSchema.parse(req.body);
+    const answer = await aiService.generateNutritionCoachReply(input);
+    if (answer === null) {
+      res.status(503).json({
+        success: false,
+        message: 'Nutrition coaching is temporarily unavailable. Please try again.',
+      });
+      return;
+    }
+    res.json({ success: true, data: { answer } });
+  }
+
+  async generateNutritionTips(req: AuthenticatedRequest, res: Response): Promise<void> {
+    const input = nutritionTipsSchema.parse(req.body);
+    const generated = await aiService.generateNutritionTips(input);
+    const tips = generated?.map((tip, index) => ({
+      id: `ai_${Date.now()}_${index}`,
+      ...tip,
+    }));
+    if (tips?.length) {
+      res.json({ success: true, data: { tips } });
+      return;
+    }
+
+    const categoryTips = input.category
+      ? curatedNutritionTips.filter(
+          (tip) => tip.category.toLowerCase() === input.category!.toLowerCase()
+        )
+      : [];
+    const fallbackTips = categoryTips.length > 0 ? categoryTips : curatedNutritionTips;
+    res.json({
+      success: true,
+      data: { tips: fallbackTips.slice(0, input.count) },
+    });
   }
 
   async analyzeText(req: AuthenticatedRequest, res: Response): Promise<void> {
