@@ -88,6 +88,8 @@ const plannedMealsSchema = z.array(plannedMealSchema).length(9).refine(
   (meals) => new Set(meals.map((meal) => meal.day + ':' + meal.mealType)).size === 9
 );
 
+const tipCategories = ['Protein', 'Nutrition', 'Hydration', 'Portions', 'Timing', 'Fiber'];
+
 const nutritionTipsSchema = z.array(z.object({
   title: z.string().trim().min(1).max(100),
   description: z.string().trim().min(1).max(500),
@@ -270,7 +272,7 @@ export class AIService {
     category?: string;
     recentFoods: string[];
   }): Promise<z.infer<typeof nutritionTipsSchema> | null> {
-    if (!this.genAI || (!input.category && input.recentFoods.length === 0)) {
+    if (!this.genAI) {
       return null;
     }
 
@@ -280,13 +282,33 @@ export class AIService {
         .slice(0, 5)
         .map((food) => food.trim().slice(0, 100)),
     };
+    const varietyThemes = [
+      'breakfast ideas',
+      'desk snacks',
+      'eating out',
+      'meal prep',
+      'seasonal produce',
+      'budget groceries',
+      'family meals',
+      'late-night cravings',
+    ];
+    const themes = [...varietyThemes]
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 2 + Math.floor(Math.random() * 2));
+    const generalGuidance = context.category
+      ? ''
+      : ` Each tip must use a DIFFERENT category, chosen from exactly: ${tipCategories.join(', ')}. ` +
+        'Make the tips fresh, specific, and practical. ' +
+        `Draw inspiration from: ${themes.join(', ')}.`;
     const prompt =
       `Generate ${input.count} brief, practical nutrition tips` +
       (context.category ? ` in the ${context.category} category` : '') +
       (context.recentFoods.length
         ? `, informed by these recent food names: ${JSON.stringify(context.recentFoods)}`
         : '') +
-      '. Return only a JSON array with title, description, and category fields. ' +
+      '.' +
+      generalGuidance +
+      ' Return only a JSON array with title, description, and category fields. ' +
       'Keep the tips neutral, age-appropriate, and inclusive. Do not recommend restrictive dieting, skipped meals, ' +
       'weight-loss targets, or medical treatment. Do not infer a medical condition from food choices.';
 
@@ -295,7 +317,7 @@ export class AIService {
       try {
         const model = this.genAI.getGenerativeModel({
           model: modelName,
-          generationConfig: { responseMimeType: 'application/json' },
+          generationConfig: { responseMimeType: 'application/json', temperature: 1.0 },
         });
         const response = await withTimeout(model.generateContent(prompt), 10000);
         const result = nutritionTipsSchema.safeParse(

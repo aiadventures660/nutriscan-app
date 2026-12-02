@@ -30,7 +30,42 @@ async function runTests(): Promise<void> {
   const originalTips = aiService.generateNutritionTips;
   const originalCoach = aiService.generateNutritionCoachReply;
 
+  const internals = aiService as unknown as { genAI: unknown };
+  const originalGenAI = internals.genAI;
+
   try {
+    const prompts: string[] = [];
+    internals.genAI = {
+      getGenerativeModel: () => ({
+        generateContent: async (prompt: string) => {
+          prompts.push(prompt);
+          return {
+            response: {
+              text: () =>
+                JSON.stringify([
+                  { title: 'Add protein', description: 'Pair snacks with protein.', category: 'Protein' },
+                  { title: 'Fiber first', description: 'Add vegetables to lunch.', category: 'Fiber' },
+                ]),
+            },
+          };
+        },
+      }),
+    };
+    const generalResponse = createResponse();
+    await aiController.generateNutritionTips(
+      { body: { count: 2 } } as AuthenticatedRequest,
+      generalResponse as unknown as Response
+    );
+    assert.strictEqual(generalResponse.statusCode, 200);
+    assert.strictEqual(prompts.length, 1);
+    assert.ok(prompts[0].includes('Protein') && prompts[0].includes('Fiber'));
+    assert.ok(prompts[0].includes('Draw inspiration from:'));
+    assert.deepStrictEqual(
+      generalResponse.body?.data.tips.map((tip: { title: string }) => tip.title),
+      ['Add protein', 'Fiber first']
+    );
+    internals.genAI = originalGenAI;
+
     aiService.generateNutritionTips = async () => null;
     const tipsResponse = createResponse();
     await aiController.generateNutritionTips(
@@ -86,6 +121,7 @@ async function runTests(): Promise<void> {
 
     console.log('AI coach and tips endpoint tests passed.');
   } finally {
+    internals.genAI = originalGenAI;
     aiService.generateNutritionTips = originalTips;
     aiService.generateNutritionCoachReply = originalCoach;
   }
