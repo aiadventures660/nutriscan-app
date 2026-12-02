@@ -29,4 +29,12 @@ router.post('/meal-plan', (req, res, next) =>
   aiController.generateMealPlan(req, res).catch(next)
 );
 
+router.post('/coach', (req, res, next) =>
+  aiController.generateNutritionCoachReply(req, res).catch(next)
+);
+
+router.post('/tips', (req, res, next) =>
+  aiController.generateNutritionTips(req, res).catch(next)
+);
+
 export default router;
