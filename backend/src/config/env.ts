@@ -36,6 +36,13 @@ const envSchema = z.object({
   RATE_LIMIT_WINDOW_MS: z.string().default('900000').transform((val) => parseInt(val, 10)),
   RATE_LIMIT_MAX_REQUESTS: z.string().default('200').transform((val) => parseInt(val, 10)),
   AI_RATE_LIMIT_MAX_REQUESTS: z.string().default('50').transform((val) => parseInt(val, 10)),
+
+  // Daily AI food analysis limit per user (photo + text), resets at midnight Asia/Kolkata
+  DAILY_SCAN_LIMIT: z
+    .string()
+    .optional()
+    .transform((val) => (val === undefined || val.trim() === '' ? 10 : Number(val)))
+    .pipe(z.number().int().positive()),
 });
 
 export const env = envSchema.parse(process.env);

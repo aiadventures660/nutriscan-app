@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { aiService } from '../services/ai.service.js';
 import { foodDatabaseService } from '../services/food-database.service.js';
 import { storageService } from '../services/storage.service.js';
+import { scanQuotaService, ScanQuota } from '../services/scan-quota.service.js';
 import { AuthenticatedRequest } from '../types/index.js';
 
 const analyzeTextSchema = z.object({
@@ -101,6 +102,27 @@ function isValidImageFile(buffer: Buffer): boolean {
   return false;
 }
 
+function limitMessage(limit: number): string {
+  return `You've used today's ${limit} scans. They reset at midnight.`;
+}
+
+/** An analysis counts only when it identified real food with nutrition values. */
+function isCountableAnalysis(a: {
+  foodName?: string;
+  unitWeightGrams?: number;
+  calories?: number;
+  protein?: number;
+  carbs?: number;
+  fat?: number;
+} | null | undefined): boolean {
+  if (!a || !a.foodName) return false;
+  if (/^(unrecognized|unknown food|non-food)/i.test(a.foodName)) return false;
+  if (!(Number(a.unitWeightGrams) > 0)) return false;
+  const total =
+    Number(a.calories || 0) + Number(a.protein || 0) + Number(a.carbs || 0) + Number(a.fat || 0);
+  return total > 0;
+}
+
 export class AIController {
   private async enrichWithFoodDatabase(analysis: Awaited<ReturnType<typeof aiService.analyzeFoodText>>) {
     if (analysis.unitWeightGrams <= 0 ||
@@ -153,34 +175,83 @@ export class AIController {
     const rawHint = req.body.hint || req.body.foodHint;
     const foodHint = typeof rawHint === 'string' ? rawHint.trim().slice(0, 200) : undefined;
 
-    // 1. Upload image securely to Supabase Storage or local secure folder
-    const uploadResult = await storageService.uploadFoodImage(
-      userId,
-      req.file.buffer,
-      req.file.mimetype,
-      req.file.originalname
-    );
+    // Reserve one daily scan only after the request is validated.
+    const reservation = await scanQuotaService.reserve(userId);
+    if (reservation.status === 'limit_reached') {
+      this.sendLimitReached(res, reservation.quota);
+      return;
+    }
+    let reserved = reservation.status === 'reserved';
+    let quota: ScanQuota | undefined = reservation.status === 'reserved' ? reservation.quota : undefined;
+    const releaseOnce = async () => {
+      if (!reserved) return;
+      reserved = false;
+      quota = (await scanQuotaService.release(userId)) ?? undefined;
+    };
 
-    // 2. Perform AI Vision nutritional estimation
-    const estimate = await aiService.analyzeFoodImage(
-      req.file.buffer,
-      req.file.mimetype,
-      foodHint
-    );
-    const analysis = await this.enrichWithFoodDatabase(estimate);
+    try {
+      // 1. Upload image securely to Supabase Storage or local secure folder
+      const uploadResult = await storageService.uploadFoodImage(
+        userId,
+        req.file.buffer,
+        req.file.mimetype,
+        req.file.originalname
+      );
 
-    // Attach uploaded image URL to the result
-    analysis.imageUrl = uploadResult.url;
+      // 2. Perform AI Vision nutritional estimation
+      const estimate = await aiService.analyzeFoodImage(
+        req.file.buffer,
+        req.file.mimetype,
+        foodHint
+      );
+      if (!isCountableAnalysis(estimate)) {
+        await releaseOnce();
+      }
+      const analysis = await this.enrichWithFoodDatabase(estimate);
 
-    res.json({
-      success: true,
+      // Attach uploaded image URL to the result
+      analysis.imageUrl = uploadResult.url;
+
+      res.json({
+        success: true,
+        data: {
+          ...analysis,
+          imageUrl: uploadResult.url,
+          storagePath: uploadResult.storagePath,
+        },
+        message: 'Food image analyzed successfully with database-backed nutrition when a close food record is available.',
+        ...(quota ? { quota } : {}),
+      });
+    } catch (error) {
+      await releaseOnce();
+      throw error;
+    }
+  }
+
+  private sendLimitReached(res: Response, quota: ScanQuota): void {
+    res.status(429).json({
+      success: false,
+      code: 'daily_scan_limit',
+      message: limitMessage(quota.limit),
       data: {
-        ...analysis,
-        imageUrl: uploadResult.url,
-        storagePath: uploadResult.storagePath,
+        limit: quota.limit,
+        used: quota.used,
+        remaining: 0,
+        resetsAt: quota.resetsAt,
       },
-      message: 'Food image analyzed successfully with database-backed nutrition when a close food record is available.',
     });
+  }
+
+  async getScanQuota(req: AuthenticatedRequest, res: Response): Promise<void> {
+    const quota = await scanQuotaService.status(req.user!.id);
+    if (!quota) {
+      res.status(503).json({
+        success: false,
+        message: 'Scan quota is temporarily unavailable.',
+      });
+      return;
+    }
+    res.json({ success: true, data: quota });
   }
 
   async generateMealPlan(req: AuthenticatedRequest, res: Response): Promise<void> {
@@ -235,17 +306,39 @@ export class AIController {
 
   async analyzeText(req: AuthenticatedRequest, res: Response): Promise<void> {
     const validated = analyzeTextSchema.parse(req.body);
-    const analysis = await this.enrichWithFoodDatabase(
-      await aiService.analyzeFoodText(validated.query)
-    );
+    const userId = req.user!.id;
 
-    res.json({
-      success: true,
-      data: analysis,
-      message: 'Nutritional estimates retrieved successfully.',
-    });
+    const reservation = await scanQuotaService.reserve(userId);
+    if (reservation.status === 'limit_reached') {
+      this.sendLimitReached(res, reservation.quota);
+      return;
+    }
+    let reserved = reservation.status === 'reserved';
+    let quota: ScanQuota | undefined = reservation.status === 'reserved' ? reservation.quota : undefined;
+    const releaseOnce = async () => {
+      if (!reserved) return;
+      reserved = false;
+      quota = (await scanQuotaService.release(userId)) ?? undefined;
+    };
+
+    try {
+      const estimate = await aiService.analyzeFoodText(validated.query);
+      if (!isCountableAnalysis(estimate)) {
+        await releaseOnce();
+      }
+      const analysis = await this.enrichWithFoodDatabase(estimate);
+
+      res.json({
+        success: true,
+        data: analysis,
+        message: 'Nutritional estimates retrieved successfully.',
+        ...(quota ? { quota } : {}),
+      });
+    } catch (error) {
+      await releaseOnce();
+      throw error;
+    }
   }
-
   async searchFoods(req: AuthenticatedRequest, res: Response): Promise<void> {
     const { query } = foodSearchSchema.parse(req.query);
     if (!foodDatabaseService.usdaConfigured) {

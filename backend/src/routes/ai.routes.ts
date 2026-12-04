@@ -17,6 +17,10 @@ router.post('/analyze-text', (req, res, next) =>
   aiController.analyzeText(req, res).catch(next)
 );
 
+router.get('/scan-quota', (req, res, next) =>
+  aiController.getScanQuota(req, res).catch(next)
+);
+
 router.get('/foods/search', (req, res, next) =>
   aiController.searchFoods(req, res).catch(next)
 );
